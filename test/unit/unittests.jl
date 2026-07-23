@@ -62,6 +62,10 @@ end
         include("core/convert_metadata.jl")
     end
 
+    @safetestset "cast_basisset.jl" begin
+        include("core/cast_basisset.jl")
+    end
+
     @safetestset "build_operator.jl" begin
         include("core/build_operator.jl")
     end

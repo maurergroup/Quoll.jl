@@ -492,6 +492,77 @@ function convert_metadata_final(
     return SpinRecipMetadata(out_basic_metadata, out_spins, out_kpoint)
 end
 
+### CAST BASISSET ###
+
+"""
+    cast_basisset(out_metadata::AbstractMetadata, in_basisset) -> new_metadata
+    cast_basisset(out_operator::AbstractOperator, in_basisset) -> new_operator
+
+Metadata- and operator-level wrappers around
+[`cast_basisset(out_basisset, in_basisset)`](@ref): transfer the principal quantum numbers `n`
+and the `extras` of `in_basisset` onto the basis set of `out_metadata` / `out_operator`.
+Everything else — sparsity, spherical harmonics convention, atoms, k-point, spins — is carried
+over unchanged, so the result keeps its concrete type.
+
+!!! warning
+    Read the warning on [`cast_basisset(::BasisSetMetadata, ::BasisSetMetadata)`](@ref) first:
+    this is only valid when the two basis sets are already known to describe the same physical
+    basis set.
+
+!!! note "The returned operator shares data with the original"
+    Only the metadata and the keydata are rebuilt; the returned operator wraps the *same* data
+    arrays, since keydata entries are `view`s into them. Mutating one — e.g. with
+    [`zero_out_data!`](@ref) — therefore mutates the other. The keydata must be rebuilt because
+    its keyed axes embed the basis set metadata (see `construct_axis_metadata`).
+"""
+function cast_basisset(out_metadata::RealMetadata, in_basisset::BasisSetMetadata)
+    return RealMetadata(cast_basic_metadata(out_metadata, in_basisset))
+end
+
+function cast_basisset(out_metadata::RecipMetadata, in_basisset::BasisSetMetadata)
+    return RecipMetadata(
+        cast_basic_metadata(out_metadata, in_basisset), op_kpoint(out_metadata)
+    )
+end
+
+function cast_basisset(out_metadata::SpinRealMetadata, in_basisset::BasisSetMetadata)
+    return SpinRealMetadata(
+        cast_basic_metadata(out_metadata, in_basisset), op_spins(out_metadata)
+    )
+end
+
+function cast_basisset(out_metadata::SpinRecipMetadata, in_basisset::BasisSetMetadata)
+    return SpinRecipMetadata(
+        cast_basic_metadata(out_metadata, in_basisset),
+        op_spins(out_metadata),
+        op_kpoint(out_metadata),
+    )
+end
+
+function cast_basisset(out_operator::Operator, in_basisset::BasisSetMetadata)
+    new_metadata = cast_basisset(op_metadata(out_operator), in_basisset)
+    return build_operator(Operator, new_metadata, op_data(out_operator))
+end
+
+function cast_basisset(out_operator::KeyedOperator, in_basisset::BasisSetMetadata)
+    new_metadata = cast_basisset(op_metadata(out_operator), in_basisset)
+    return build_operator(KeyedOperator, new_metadata, op_data(out_operator))
+end
+
+# Rebuild the basic metadata container with only the basis set replaced.
+function cast_basic_metadata(out_metadata::AbstractMetadata, in_basisset::BasisSetMetadata)
+    common = op_basic_metadata(out_metadata)
+    new_basisset = cast_basisset(op_basisset(out_metadata), in_basisset)
+    return BasicMetadataContainer(
+        op_kind(common),
+        op_source(common),
+        op_sparsity(common),
+        new_basisset,
+        op_shconv(common),
+        op_atoms(common),
+    )
+end
+
 ### ZERO OUT DATA ###
 
 """

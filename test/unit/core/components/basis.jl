@@ -342,12 +342,12 @@ end
     end
 end
 
-@testset "same_basisset" begin
-    a = ChemicalSpecies(:H1)
-    b = ChemicalSpecies(:H2)
+### FIXTURES FOR same_basisset / cast_basisset ###
 
-    # Same basis functions, but with the p (l=1) subblock reordered in m within each species.
-    basisset_reordered_m = Quoll.BasisSetMetadata(
+# Same basis functions as `basisset`, but with the p (l=1) subblock reordered in m. This is what
+# a differing spherical harmonics convention looks like.
+const basisset_reordered_m = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
+    Quoll.BasisSetMetadata(
         dictionary([
             a => [
                 Quoll.BasisMetadata(a, 1, 0, 0, nothing)
@@ -365,9 +365,85 @@ end
         ]),
         [a, b, b, a],
     )
+end
 
-    # Same layout but a different angular momentum (l = 1 -> l = 2) in the H2 subblock.
-    basisset_diff_l = Quoll.BasisSetMetadata(
+# Describes the same basis as `basisset`, but with the richer metadata an FHI-aims basis would
+# carry: true principal quantum numbers and orbital-type extras. Same subblock l-structure.
+const basisset_rich = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
+    Quoll.BasisSetMetadata(
+        dictionary([
+            a => [
+                Quoll.BasisMetadata(a, 3, 0, 0, Base.ImmutableDict(:type => :atomic))
+                Quoll.BasisMetadata(a, 4, 0, 0, Base.ImmutableDict(:type => :ionic))
+                Quoll.BasisMetadata(a, 5, 1, -1, Base.ImmutableDict(:type => :hydro))
+                Quoll.BasisMetadata(a, 5, 1, 0, Base.ImmutableDict(:type => :hydro))
+                Quoll.BasisMetadata(a, 5, 1, 1, Base.ImmutableDict(:type => :hydro))
+            ],
+            b => [
+                Quoll.BasisMetadata(b, 4, 0, 0, Base.ImmutableDict(:type => :atomic))
+                Quoll.BasisMetadata(b, 5, 1, -1, Base.ImmutableDict(:type => :hydro))
+                Quoll.BasisMetadata(b, 5, 1, 0, Base.ImmutableDict(:type => :hydro))
+                Quoll.BasisMetadata(b, 5, 1, 1, Base.ImmutableDict(:type => :hydro))
+            ],
+        ]),
+        [a, b, b, a],
+    )
+end
+
+# As `basisset_rich`, but without any extras — used to check that a cast with no extras on
+# either side yields `nothing` rather than empty dictionaries.
+const basisset_diff_n = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
+    Quoll.BasisSetMetadata(
+        dictionary([
+            a => [
+                Quoll.BasisMetadata(a, 3, 0, 0, nothing)
+                Quoll.BasisMetadata(a, 4, 0, 0, nothing)
+                Quoll.BasisMetadata(a, 5, 1, -1, nothing)
+                Quoll.BasisMetadata(a, 5, 1, 0, nothing)
+                Quoll.BasisMetadata(a, 5, 1, 1, nothing)
+            ],
+            b => [
+                Quoll.BasisMetadata(b, 4, 0, 0, nothing)
+                Quoll.BasisMetadata(b, 5, 1, -1, nothing)
+                Quoll.BasisMetadata(b, 5, 1, 0, nothing)
+                Quoll.BasisMetadata(b, 5, 1, 1, nothing)
+            ],
+        ]),
+        [a, b, b, a],
+    )
+end
+
+# `basisset` with one uniform extras entry added; the subblock structure is unchanged.
+function make_basisset_typed(type::Symbol)
+    a = ChemicalSpecies(:H1)
+    b = ChemicalSpecies(:H2)
+    extras = Base.ImmutableDict(:type => type)
+    return Quoll.BasisSetMetadata(
+        dictionary([
+            a => [
+                Quoll.BasisMetadata(a, 1, 0, 0, extras)
+                Quoll.BasisMetadata(a, 2, 0, 0, extras)
+                Quoll.BasisMetadata(a, 2, 1, -1, extras)
+                Quoll.BasisMetadata(a, 2, 1, 0, extras)
+                Quoll.BasisMetadata(a, 2, 1, 1, extras)
+            ],
+            b => [
+                Quoll.BasisMetadata(b, 2, 0, 0, extras)
+                Quoll.BasisMetadata(b, 2, 1, -1, extras)
+                Quoll.BasisMetadata(b, 2, 1, 0, extras)
+                Quoll.BasisMetadata(b, 2, 1, 1, extras)
+            ],
+        ]),
+        [a, b, b, a],
+    )
+end
+
+const basisset_atomic = make_basisset_typed(:atomic)
+const basisset_ionic = make_basisset_typed(:ionic)
+
+# Same layout but a different angular momentum (l = 1 -> l = 2) in the H2 subblock.
+const basisset_diff_l = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
+    Quoll.BasisSetMetadata(
         dictionary([
             a => [
                 Quoll.BasisMetadata(a, 1, 0, 0, nothing)
@@ -385,6 +461,56 @@ end
         ]),
         [a, b, b, a],
     )
+end
+
+# Same subblock count and l per subblock, but the H2 p subblock holds a different set of m.
+const basisset_diff_m = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
+    Quoll.BasisSetMetadata(
+        dictionary([
+            a => [
+                Quoll.BasisMetadata(a, 1, 0, 0, nothing)
+                Quoll.BasisMetadata(a, 2, 0, 0, nothing)
+                Quoll.BasisMetadata(a, 2, 1, -1, nothing)
+                Quoll.BasisMetadata(a, 2, 1, 0, nothing)
+                Quoll.BasisMetadata(a, 2, 1, 1, nothing)
+            ],
+            b => [
+                Quoll.BasisMetadata(b, 2, 0, 0, nothing)
+                Quoll.BasisMetadata(b, 2, 1, -1, nothing)
+                Quoll.BasisMetadata(b, 2, 1, 0, nothing)
+                Quoll.BasisMetadata(b, 2, 1, 2, nothing)
+            ],
+        ]),
+        [a, b, b, a],
+    )
+end
+
+# The two H1 s functions share (n, l, extras), so they merge into a single subblock, leaving
+# H1 with 2 subblocks instead of `basisset`'s 3.
+const basisset_merged_s = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
+    Quoll.BasisSetMetadata(
+        dictionary([
+            a => [
+                Quoll.BasisMetadata(a, 2, 0, 0, nothing)
+                Quoll.BasisMetadata(a, 2, 0, 0, nothing)
+                Quoll.BasisMetadata(a, 2, 1, -1, nothing)
+                Quoll.BasisMetadata(a, 2, 1, 0, nothing)
+                Quoll.BasisMetadata(a, 2, 1, 1, nothing)
+            ],
+            b => [
+                Quoll.BasisMetadata(b, 2, 0, 0, nothing)
+                Quoll.BasisMetadata(b, 2, 1, -1, nothing)
+                Quoll.BasisMetadata(b, 2, 1, 0, nothing)
+                Quoll.BasisMetadata(b, 2, 1, 1, nothing)
+            ],
+        ]),
+        [a, b, b, a],
+    )
+end
+
+@testset "same_basisset" begin
+    a = ChemicalSpecies(:H1)
+    b = ChemicalSpecies(:H2)
 
     # Same basis, but a different atom -> species mapping.
     basisset_diff_atoms = Quoll.BasisSetMetadata(basisset.basis, [a, b, a, b])
@@ -398,13 +524,118 @@ end
         @test Quoll.same_basisset(basisset_reordered_m, basisset)
     end
 
-    @testset "Different quantum numbers / extras" begin
+    @testset "Extras present on only one side are allowed" begin
+        # `basisset` has no extras at all, `basisset_atomic` has :type on every function
+        @test Quoll.same_basisset(basisset, basisset_atomic)
+        @test Quoll.same_basisset(basisset_atomic, basisset)
+    end
+
+    @testset "A shared extras key with differing values is rejected" begin
+        @test !Quoll.same_basisset(basisset_atomic, basisset_ionic)
+    end
+
+    @testset "Different quantum numbers" begin
         # basisset_degen differs in n, extras and number of functions.
         @test !Quoll.same_basisset(basisset, basisset_degen)
         @test !Quoll.same_basisset(basisset, basisset_diff_l)
+        @test !Quoll.same_basisset(basisset, basisset_diff_n)
     end
 
     @testset "Different atom2species" begin
         @test !Quoll.same_basisset(basisset, basisset_diff_atoms)
+    end
+end
+
+@testset "cast_basisset" begin
+    a = ChemicalSpecies(:H1)
+    b = ChemicalSpecies(:H2)
+
+    @testset "n and extras transferred, ordering preserved" begin
+        # Cast onto the reordered basis, so that a wrongly "positional" extras transfer or a
+        # disturbed ordering would show up.
+        cast = Quoll.cast_basisset(basisset_reordered_m, basisset_rich)
+        cast_a = Quoll.basis_species(cast, a)
+        ref_a = Quoll.basis_species(basisset_reordered_m, a)
+
+        # out's ordering (and hence its SH convention) is preserved
+        @test getfield.(cast_a, :m) == getfield.(ref_a, :m)
+        @test getfield.(cast_a, :l) == getfield.(ref_a, :l)
+        @test getfield.(cast_a, :z) == getfield.(ref_a, :z)
+
+        # n and extras come from in_basisset, subblock-wise
+        @test getfield.(cast_a, :n) == [3, 4, 5, 5, 5]
+        @test [ex[:type] for ex in getfield.(cast_a, :extras)] ==
+            [:atomic, :ionic, :hydro, :hydro, :hydro]
+
+        # atom2species is kept from out_basisset
+        @test cast.atom2species == basisset_reordered_m.atom2species
+
+        # the result is now compatible with the basis set it was cast from
+        @test Quoll.same_basisset(cast, basisset_rich)
+    end
+
+    @testset "Extras are merged, :dgen replaced" begin
+        out_basisset = Quoll.BasisSetMetadata(
+            dictionary([
+                a => [
+                    Quoll.BasisMetadata(
+                        a, 1, 0, 0, Base.ImmutableDict(:dgen => Symbol(1), :mine => :x)
+                    ),
+                ],
+            ]),
+            [a],
+        )
+        in_basisset = Quoll.BasisSetMetadata(
+            dictionary([
+                a => [
+                    Quoll.BasisMetadata(
+                        a, 7, 0, 0, Base.ImmutableDict(:type => :atomic, :dgen => Symbol(2))
+                    ),
+                ],
+            ]),
+            [a],
+        )
+
+        cast = Quoll.cast_basisset(out_basisset, in_basisset)
+        bfunc = Quoll.basis_species(cast, a)[1]
+
+        @test bfunc.n == 7
+        @test bfunc.extras[:mine] == :x         # out-only extra survives
+        @test bfunc.extras[:type] == :atomic    # in extra is added
+        @test bfunc.extras[:dgen] == Symbol(2)  # out's :dgen dropped, in's transferred
+    end
+
+    @testset "A clashing extras key warns and in_basisset wins" begin
+        # One warning is emitted per subblock, so match on any rather than the exact sequence
+        cast = @test_logs (:warn,) match_mode = :any Quoll.cast_basisset(
+            basisset_atomic, basisset_ionic
+        )
+        @test all(ex -> ex[:type] == :ionic, getfield.(Quoll.basis_species(cast, a), :extras))
+    end
+
+    @testset "Extras typing" begin
+        # Extras on either side => one concrete ImmutableDict type everywhere
+        cast = Quoll.cast_basisset(basisset, basisset_rich)
+        E = Quoll.BasisMetadata{Base.ImmutableDict{Symbol,Symbol}}
+        @test eltype(Quoll.basis_species(cast, a)) == E
+        @test eltype(Quoll.basis_species(cast, b)) == E
+
+        # No extras anywhere => nothing, not empty dictionaries
+        cast_bare = Quoll.cast_basisset(basisset, basisset_diff_n)
+        @test eltype(Quoll.basis_species(cast_bare, a)) == Quoll.BasisMetadata{Nothing}
+        @test getfield.(Quoll.basis_species(cast_bare, a), :n) == [3, 4, 5, 5, 5]
+    end
+
+    @testset "Structural mismatches throw" begin
+        # Differing number of subblocks
+        @test_throws ArgumentError Quoll.cast_basisset(basisset, basisset_merged_s)
+        # Differing angular momentum for a subblock
+        @test_throws ArgumentError Quoll.cast_basisset(basisset, basisset_diff_l)
+        # Differing set of m within a subblock
+        @test_throws ArgumentError Quoll.cast_basisset(basisset, basisset_diff_m)
+        # Differing atom2species
+        @test_throws ArgumentError Quoll.cast_basisset(
+            basisset, Quoll.BasisSetMetadata(basisset.basis, [a, b, a, b])
+        )
     end
 end

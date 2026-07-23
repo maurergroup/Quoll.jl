@@ -149,11 +149,26 @@ end
 """
     same_basisset(bs1::BasisSetMetadata, bs2::BasisSetMetadata) -> Bool
 
-Return `true` if `bs1` and `bs2` describe the same set of basis functions, allowing only a
-difference in the ordering of the magnetic quantum numbers `m` *within* each angular momentum
-subblock. Such a difference is legitimate when the two basis sets use different spherical
-harmonics conventions. Requires matching `atom2species`, the same species, and — per species —
-the same subblock structure holding the same basis functions in each subblock.
+Return `true` if `bs1` and `bs2` describe the same set of basis functions, allowing:
+
+- a difference in the ordering of the magnetic quantum numbers `m` *within* each angular
+  momentum subblock (legitimate when the two basis sets use different spherical harmonics
+  conventions), and
+- `extras` entries present on one side but not the other (legitimate after
+  [`cast_basisset`](@ref), which may leave the result carrying *more* extras than its source).
+  Keys present in *both* must agree — see [`compatible_extras`](@ref).
+
+`z`, `n`, `l` and `m` must match exactly, as must `atom2species`, the species, and — per
+species — the subblock structure.
+
+!!! note "Subblock boundaries depend on extras"
+    Via [`share_subblock`](@ref), `extras` also decide where subblock boundaries fall, and each
+    basis set is decomposed independently. An `extras` key present on only one side can
+    therefore *split* a subblock the other side keeps merged, in which case the subblock
+    structures differ and this returns `false` even though every basis function is
+    extras-compatible. This needs unlifted arbitrary degeneracy to arise (see
+    [`lift_arbitrary_degeneracy`](@ref)), and [`cast_basisset`](@ref) rejects such pairs up
+    front, so it is rare in practice.
 """
 function same_basisset(bs1::BasisSetMetadata, bs2::BasisSetMetadata)
     bs1.atom2species == bs2.atom2species || return false
@@ -165,8 +180,7 @@ function same_basisset(bs1::BasisSetMetadata, bs2::BasisSetMetadata)
 end
 
 # Compare two per-species basis vectors, allowing only a reordering of the magnetic quantum
-# number m within each angular momentum subblock. Subblock structure (and everything except m
-# ordering) must match exactly.
+# number m within each angular momentum subblock, plus extras present on only one side.
 function same_basis_species(
     basis1::AbstractVector{<:BasisMetadata}, basis2::AbstractVector{<:BasisMetadata}
 )
@@ -178,9 +192,41 @@ function same_basis_species(
     ranges1 == ranges2 || return false
 
     for r in ranges1
-        # Sorting each subblock by m before comparing accepts an m reordering but rejects any
-        # z / n / l / extras mismatch (via BasisMetadata's field-wise `==`).
-        sort(basis1[r]; by=b -> b.m) == sort(basis2[r]; by=b -> b.m) || return false
+        # Sorting each subblock by m before comparing accepts an m reordering. Within a subblock
+        # the m are unique, so the sorted order is unambiguous.
+        sorted1 = sort(basis1[r]; by=b -> b.m)
+        sorted2 = sort(basis2[r]; by=b -> b.m)
+        all(same_basisfunction.(sorted1, sorted2)) || return false
+    end
+    return true
+end
+
+# Compare two basis functions exactly on z / n / l / m, and leniently on extras.
+function same_basisfunction(b1::BasisMetadata, b2::BasisMetadata)
+    return (
+        isequal(getfield(b1, :z), getfield(b2, :z)) &&
+        isequal(getfield(b1, :n), getfield(b2, :n)) &&
+        isequal(getfield(b1, :l), getfield(b2, :l)) &&
+        isequal(getfield(b1, :m), getfield(b2, :m)) &&
+        compatible_extras(getfield(b1, :extras), getfield(b2, :extras))
+    )
+end
+
+"""
+    compatible_extras(extras1, extras2) -> Bool
+
+Return `true` if two `extras` payloads do not contradict each other: every key present in
+*both* must map to equal values. Keys present in only one of them are allowed, and `nothing`
+(no extras) is compatible with anything.
+"""
+compatible_extras(::Nothing, ::Nothing) = true
+compatible_extras(::Nothing, ::Any) = true
+compatible_extras(::Any, ::Nothing) = true
+
+function compatible_extras(extras1, extras2)
+    for (key, value) in pairs(extras1)
+        haskey(extras2, key) || continue
+        isequal(value, extras2[key]) || return false
     end
     return true
 end
@@ -226,6 +272,201 @@ function convert_basisset_shconv(basisset::BasisSetMetadata, shconv::SHConventio
     in_basis = basisset.basis
     out_basis = convert_speciesdict_shconv(in_basis, in_basis, shconv)
     return BasisSetMetadata(out_basis, basisset.atom2species)
+end
+
+"""
+    cast_basisset(out_basisset, in_basisset) -> BasisSetMetadata
+
+Return a copy of `out_basisset` whose principal quantum numbers `n` and `extras` have been
+taken from `in_basisset`, matched subblock by subblock.
+
+!!! warning "Only for basis sets already known to be identical"
+    This is a metadata *re-labelling*, not a conversion. It assumes `out_basisset` and
+    `in_basisset` describe the **same physical basis set** and differ only in how much metadata
+    each format preserved (e.g. DeepH dumps lose the true `n` and the orbital-type `extras` that
+    FHI-aims keeps). Subblock `i` of `out_basisset` unconditionally receives the `n` and
+    `extras` of subblock `i` of `in_basisset`. If the two basis sets are not in fact the same,
+    or if their subblocks are ordered differently, the transferred metadata is silently wrong.
+
+Preserved from `out_basisset`: `z`, `l`, `m`, the ordering of the basis functions (and hence its
+spherical harmonics convention) and `atom2species`.
+
+`extras` are *merged*, not overwritten: `out_basisset`'s entries are kept — except `:dgen`,
+which is dropped because it labels a degeneracy of the `n` being replaced — and `in_basisset`'s
+entries, including its `:dgen`, are laid on top. A key present in both with differing values is
+taken from `in_basisset` and warned about, since it suggests the two basis sets are not really
+the same.
+
+Throws `ArgumentError` if the two are structurally incompatible: differing species,
+`atom2species`, number of subblocks, subblock angular momenta, or subblock `m` values.
+
+See also [`same_basisset`](@ref), [`convert_basisset_shconv`](@ref).
+"""
+function cast_basisset(out_basisset::BasisSetMetadata, in_basisset::BasisSetMetadata)
+    if Set(keys(out_basisset.basis)) != Set(keys(in_basisset.basis))
+        throw(
+            ArgumentError(
+                "cast_basisset: out_basisset and in_basisset cover different species",
+            ),
+        )
+    end
+    if out_basisset.atom2species != in_basisset.atom2species
+        throw(
+            ArgumentError(
+                "cast_basisset: out_basisset and in_basisset have different atom2species",
+            ),
+        )
+    end
+
+    # Widened extras key/value types, so the merged extras stay concretely typed
+    K, V = get_extras_types(out_basisset, in_basisset)
+
+    species_keys = collect(keys(out_basisset.basis))
+    casts = [
+        cast_basis_species(
+            basis_species(out_basisset, z), basis_species(in_basisset, z), z, K, V
+        )
+        for z in species_keys
+    ]
+
+    # Fall back to `nothing` only when no basis function ends up carrying any extras at all,
+    # so that every basis function shares one concrete extras type
+    has_extras = any(any(!isempty, extras) for (_, extras) in casts)
+    E = has_extras ? Base.ImmutableDict{K,V} : Nothing
+
+    newbasis = Dict{ChemicalSpecies,Vector{BasisMetadata{E}}}()
+    for (z, (ns, extras)) in zip(species_keys, casts)
+        newbasis[z] = [
+            BasisMetadata(b.z, ns[i], b.l, b.m, construct_extras(E, extras[i]))
+            for (i, b) in enumerate(basis_species(out_basisset, z))
+        ]
+    end
+
+    return BasisSetMetadata(Base.ImmutableDict(pairs(newbasis)...), out_basisset.atom2species)
+end
+
+# Cast one species' basis, returning the new `n` of each basis function and the merged extras
+# of each basis function (as a vector of pairs, materialised into a dictionary later).
+function cast_basis_species(
+    out_basis_z::AbstractVector{<:BasisMetadata},
+    in_basis_z::AbstractVector{<:BasisMetadata},
+    z::ChemicalSpecies, ::Type{K}, ::Type{V},
+) where {K,V}
+    out_ranges = get_subblock_ranges(out_basis_z)
+    in_ranges = get_subblock_ranges(in_basis_z)
+
+    if length(out_ranges) != length(in_ranges)
+        throw(
+            ArgumentError(
+                "cast_basisset: species $(z) has $(length(out_ranges)) subblocks in " *
+                "out_basisset but $(length(in_ranges)) in in_basisset",
+            ),
+        )
+    end
+
+    ns = Vector{Int}(undef, length(out_basis_z))
+    extras = Vector{Vector{Pair{K,V}}}(undef, length(out_basis_z))
+
+    for (isub, (r_out, r_in)) in enumerate(zip(out_ranges, in_ranges))
+        b_out = out_basis_z[first(r_out)]
+        b_in = in_basis_z[first(r_in)]
+
+        if !isequal(b_out.l, b_in.l)
+            throw(
+                ArgumentError(
+                    "cast_basisset: subblock $(isub) of species $(z) has l = $(b_out.l) in " *
+                    "out_basisset but l = $(b_in.l) in in_basisset",
+                ),
+            )
+        end
+
+        # Guards against partially filled subblocks, e.g. after `reduce_basisset`
+        ms_out = sort(getfield.(out_basis_z[r_out], :m))
+        ms_in = sort(getfield.(in_basis_z[r_in], :m))
+        if ms_out != ms_in
+            throw(
+                ArgumentError(
+                    "cast_basisset: subblock $(isub) of species $(z) has m = $(ms_out) in " *
+                    "out_basisset but m = $(ms_in) in in_basisset",
+                ),
+            )
+        end
+
+        # `share_subblock` includes extras, so extras are uniform within a subblock and the
+        # merge only needs computing once per subblock
+        merged = merge_extras(b_out.extras, b_in.extras, z, K, V)
+
+        for ib in r_out
+            ns[ib] = b_in.n
+            extras[ib] = merged
+        end
+    end
+
+    return ns, extras
+end
+
+# Merge one subblock's extras: out's entries (minus `:dgen`) overlaid with in's entries.
+function merge_extras(out_extras, in_extras, z::ChemicalSpecies, ::Type{K}, ::Type{V}) where {K,V}
+    merged = Pair{K,V}[]
+
+    if !isnothing(out_extras)
+        for (key, value) in pairs(out_extras)
+            # `:dgen` labels a degeneracy of the old `n`, which is about to be replaced
+            isequal(key, :dgen) && continue
+            push!(merged, key => value)
+        end
+    end
+
+    isnothing(in_extras) && return merged
+
+    for (key, value) in pairs(in_extras)
+        i = findfirst(pair -> isequal(first(pair), key), merged)
+        if isnothing(i)
+            push!(merged, key => value)
+            continue
+        end
+        if !isequal(last(merged[i]), value)
+            @warn(
+                "cast_basisset: extras key $(key) of species $(z) is being overwritten " *
+                "($(last(merged[i])) -> $(value)), which suggests out_basisset and " *
+                "in_basisset do not describe the same basis set"
+            )
+        end
+        merged[i] = key => value
+    end
+
+    return merged
+end
+
+# Widened key/value types covering every extras entry of the given basis sets.
+function get_extras_types(basissets::BasisSetMetadata...)
+    keys_type = Union{}
+    values_type = Union{}
+    for basisset in basissets, basis_z in values(basisset.basis), b in basis_z
+        extras = getfield(b, :extras)
+        isnothing(extras) && continue
+        for (key, value) in pairs(extras)
+            keys_type = typejoin(keys_type, typeof(key))
+            values_type = typejoin(values_type, typeof(value))
+        end
+    end
+
+    # Neither basis set carries extras; the types are unused but must still be concrete
+    keys_type === Union{} && (keys_type = Symbol)
+    values_type === Union{} && (values_type = Symbol)
+    return keys_type, values_type
+end
+
+construct_extras(::Type{Nothing}, ::Any) = nothing
+
+function construct_extras(
+    ::Type{Base.ImmutableDict{K,V}}, extras_pairs
+) where {K,V}
+    extras = Base.ImmutableDict{K,V}()
+    for pair in extras_pairs
+        extras = Base.ImmutableDict(extras, pair)
+    end
+    return extras
 end
 
 """
