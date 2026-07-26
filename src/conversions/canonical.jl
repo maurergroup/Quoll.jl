@@ -581,3 +581,111 @@ function zero_out_data!(
         end
     end
 end
+
+function zero_out_data!(
+    ::Type{KDₒᵤₜ}, ::Type{Dₒᵤₜ}, ::Type{Sᵢₙ},
+    out_operator::AbstractOperator, in_metadata::AbstractMetadata,
+) where {
+    KDₒᵤₜ<:CanonicalBlockRealKeyData,
+    Dₒᵤₜ<:CanonicalBlockRealData,
+    Sᵢₙ<:SubBlockRealSparsity,
+}
+    out_hermitian = op_hermicity(out_operator)
+    in_hermitian = op_hermicity(in_metadata)
+
+    herm_to_herm = in_hermitian && out_hermitian
+    if !herm_to_herm
+        # Same comment as for `convert_data!` with analogous types.
+        throw(
+            error(
+                "only hermitian-to-hermitian zeroing out is implemented ",
+                "for this set of data types",
+            ),
+        )
+    end
+
+    out_keydata = op_keydata(out_operator)
+    out_data = op_data(out_operator)
+    out_sparsity = op_sparsity(out_operator)
+    out_basisset = op_basisset(out_operator)
+
+    in_sparsity = op_sparsity(in_metadata)
+
+    # Unlike the CSCRealSparsity method above, no spherical harmonics convention delta is
+    # needed here: the input sparsity resolves no finer than a subblock, whereas a convention
+    # change only permutes basis functions within a subblock. The basis set of `in_metadata`
+    # is not needed either, because `zero_out_data!` has already checked that it decomposes
+    # into the same subblocks as `out_basisset` (see `same_basisset`)
+    return zero_out_data!(
+        out_keydata,
+        out_data,
+        out_sparsity,
+        out_basisset,
+        in_sparsity,
+    )
+end
+
+function zero_out_data!(
+    out_keydata::CanonicalBlockRealKeyData,
+    ::CanonicalBlockRealData{T},
+    out_sparsity::BlockRealSparsity,
+    out_basisset::BasisSetMetadata,
+    in_sparsity::SubBlockRealSparsity,
+) where {T}
+    out_keydata_body = unwrap_data(out_keydata)
+    atom2species = out_basisset.atom2species
+    subblock_ranges = get_subblock_ranges(out_basisset)
+
+    in_ij2images = in_sparsity.ij2images
+    in_ij2isbjsb2images = in_sparsity.ij2isbjsb2images
+
+    # Both sparsities are hermitian, hence both only hold (iat, jat) keys where jat ≥ iat and
+    # both describe those pairs in the same direction, meaning that the two can be compared
+    # without mirroring anything on the atom pair level
+    for ((iat, jat), out_block) in pairs(out_keydata_body)
+        # The atom pair is missing from the input sparsity altogether (the operator sparsity
+        # can be denser, e.g. generated with longer radii)
+        if !haskey(in_ij2images, (iat, jat))
+            out_block .= zero(T)
+            continue
+        end
+
+        out_images_ij = out_sparsity.ij2images[(iat, jat)]
+        in_images_ij = in_ij2images[(iat, jat)]
+        in_isbjsb2images_ij = in_ij2isbjsb2images[(iat, jat)]
+
+        ranges_i = subblock_ranges[atom2species[iat]]
+        ranges_j = subblock_ranges[atom2species[jat]]
+
+        # Zero out entire blocks whose images are missing from the input sparsity. The loop
+        # over subblock pairs below would catch these as well, but zeroing the block in one
+        # go is cheaper
+        iexternal2ilocal_ij = indexin(out_images_ij, in_images_ij)
+        for (iR, iR_local) in enumerate(iexternal2ilocal_ij)
+            isnothing(iR_local) || continue
+            out_block[:, :, iR] .= zero(T)
+        end
+
+        for (jsb, range_j) in enumerate(ranges_j), (isb, range_i) in enumerate(ranges_i)
+            # On-site subblock pairs are only stored for jsb ≥ isb, so the remaining ones are
+            # looked up through their hermitian partner, i.e. (jsb, isb) at -R
+            mirrored = iat == jat && isb > jsb
+            isbjsb = mirrored ? (jsb, isb) : (isb, jsb)
+
+            if !haskey(in_isbjsb2images_ij, isbjsb)
+                out_block[range_i, range_j, :] .= zero(T)
+                continue
+            end
+
+            in_images_isbjsb = in_isbjsb2images_ij[isbjsb]
+            iexternal2ilocal = mirrored ?
+                indexin(out_images_ij, -in_images_isbjsb) :
+                indexin(out_images_ij, in_images_isbjsb)
+
+            for (iR, iR_local) in enumerate(iexternal2ilocal)
+                isnothing(iR_local) || continue
+                out_block[range_i, range_j, iR] .= zero(T)
+            end
+        end
+    end
+end

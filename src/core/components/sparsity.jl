@@ -28,6 +28,38 @@ struct BlockRealSparsity <: AbstractSparsity
     hermitian::Bool
 end
 
+"""
+    SubBlockRealSparsity
+
+Real-space sparsity resolved down to angular momentum subblocks. On top of the atom-pair image
+lists of [`BlockRealSparsity`](@ref) (`ij2images`, which still describes the atom-pair level and
+the data layout), `ij2isbjsb2images` maps each atom pair `(i, j)` to a dictionary keyed by
+subblock index pairs `(isb, jsb)`, each holding the images for which that particular subblock
+pair is within its own cutoff. Every basis function of a subblock shares one cutoff, so a
+subblock is the finest resolution of this pattern.
+
+Subblock indices count the angular momentum subblocks of the atom's species in basis set order,
+i.e. they index into [`get_subblock_ranges`](@ref)`(basisset)[z]`: `isb` indexes the subblocks
+of atom `i` and `jsb` those of atom `j`.
+
+Hermicity follows the same convention as [`BlockRealSparsity`](@ref): only `j ≥ i` atom pairs
+are stored, and on-site pairs keep every image (both `R` and `-R`). In addition, on-site pairs
+only store `jsb ≥ isb` subblock pairs; the remaining ones follow from `(jsb, isb)` at `-R`. No
+information is lost, because the interatomic distance does not depend on the subblock, which
+makes the on-site subblock pattern symmetric in `(isb, jsb)`.
+
+Build one with [`build_sparsity`](@ref) from per-subblock radii (one cutoff vector per species)
+or from a `BasisSetMetadata` carrying `:radius` extras.
+"""
+struct SubBlockRealSparsity <: AbstractSparsity
+    ij2images::Dictionary{NTuple{2,Int},Vector{SVector{3,Int}}}
+    ij2isbjsb2images::Dictionary{
+        NTuple{2,Int},Dictionary{NTuple{2,Int},Vector{SVector{3,Int}}}
+    }
+    images::Vector{SVector{3,Int}}
+    hermitian::Bool
+end
+
 struct BlockRecipSparsity <: AbstractSparsity
     ij::Vector{NTuple{2,Int}}
     hermitian::Bool
@@ -46,9 +78,24 @@ end
 
 """
     build_sparsity(::Type{S}, atoms, radii; hermitian=false)
+    build_sparsity(::Type{S}, atoms, basisset; hermitian=false)
 
-Build a sparsity pattern of type `S` from an atomic system and per-species interaction
-radii. Constructs a neighbour list and retains pairs within the sum of their radii.
+Build a sparsity pattern of type `S` from an atomic system and interaction radii. Constructs a
+neighbour list — whose cutoff is derived from `radii` via [`get_maxedges`](@ref) and
+[`get_nlist_cut`](@ref) — and retains pairs within the sum of their radii.
+
+`radii` may be:
+
+- **per-species**: a dictionary of one scalar cutoff per `ChemicalSpecies`. Builds an atom-pair
+  resolved pattern, e.g. a [`BlockRealSparsity`](@ref).
+- **per-subblock**: a dictionary of one cutoff *vector* per species (one entry per angular
+  momentum subblock, in basis set order; see [`get_subblock_radii`](@ref)). Required to build a
+  subblock resolved [`SubBlockRealSparsity`](@ref); per-species scalar radii cannot convey how
+  many subblocks a species has and are rejected for that type.
+
+The `basisset` form reads per-subblock radii off the basis functions' `:radius` `extras` and
+forwards to the `radii` form — a convenience for callers that keep cutoffs on the basis set
+rather than passing them separately. Radii without units are assumed to be in Å.
 """
 function build_sparsity(
     ::Type{S}, atoms::AbstractSystem, radii::SpeciesAnyDict;
@@ -56,24 +103,140 @@ function build_sparsity(
 ) where {S<:AbstractSparsity}
     @debug "Computing sparsity manually from radii"
     maxedges = get_maxedges(radii)
-    nlist_cut = maximum(values(maxedges))
-    nlist = PairList(atoms, nlist_cut)
+    nlist = PairList(atoms, get_nlist_cut(maxedges))
     return build_sparsity(S, atoms, nlist, maxedges; hermitian=hermitian)
 end
+
+# Per-species scalar radii cannot resolve subblocks (no way to know how many a species has).
+# Narrowed to `{<:Number}` so per-subblock vector radii still reach the generic entry above;
+# caught here so it fails before building a neighbour list
+function build_sparsity(
+    ::Type{<:SubBlockRealSparsity}, ::AbstractSystem, ::SpeciesAnyDict{<:Number};
+    hermitian=false,
+)
+    throw(
+        ArgumentError(
+            "SubBlockRealSparsity needs per-subblock radii (a cutoff vector per species) or a " *
+            "BasisSetMetadata carrying `:radius` extras; per-species scalar radii cannot " *
+            "convey how many subblocks a species has",
+        ),
+    )
+end
+
+# Read per-subblock radii off the basis functions and forward to the radii entry. Niche path,
+# kept out of the main conversion flow (which passes radii dictionaries directly)
+function build_sparsity(
+    ::Type{S}, atoms::AbstractSystem, basisset::BasisSetMetadata;
+    hermitian=false,
+) where {S<:AbstractSparsity}
+    return build_sparsity(S, atoms, get_subblock_radii(basisset); hermitian=hermitian)
+end
+
+# Compute the neighbour list cutoff from the species-pair cutoffs, whatever their shape:
+# a single value per pair (per-species radii) or a matrix per pair (per-subblock radii)
+get_nlist_cut(maxedges::SpeciesPairAnyDict{<:Number}) = maximum(values(maxedges))
+get_nlist_cut(maxedges::SpeciesPairAnyDict{<:AbstractArray}) =
+    maximum(maximum, values(maxedges))
 
 function build_sparsity(
     ::Type{<:BlockRealSparsity},
     atoms::AbstractSystem,
     nlist::PairList,
-    maxedges::SpeciesPairAnyDict;
+    maxedges::SpeciesPairAnyDict{<:Number};
     hermitian=false,
 )
+    ij2images, _, images = build_ij2images(atoms, nlist, maxedges; hermitian=hermitian)
+    return BlockRealSparsity(ij2images, images, hermitian)
+end
+
+# Per-subblock radii can still build an atom-pair resolved BlockRealSparsity: collapse each
+# species pair to its largest subblock cutoff, i.e. the longest-ranged orbital pair
+function build_sparsity(
+    ::Type{S},
+    atoms::AbstractSystem,
+    nlist::PairList,
+    maxedges::SpeciesPairAnyDict{<:AbstractMatrix};
+    hermitian=false,
+) where {S<:BlockRealSparsity}
+    block_maxedges = Dict(zizj => maximum(edges) for (zizj, edges) in pairs(maxedges))
+    return build_sparsity(S, atoms, nlist, block_maxedges; hermitian=hermitian)
+end
+
+function build_sparsity(
+    ::Type{<:SubBlockRealSparsity},
+    atoms::AbstractSystem,
+    nlist::PairList,
+    subblock_maxedges::SpeciesPairAnyDict{<:AbstractMatrix};
+    hermitian=false,
+)
+    # The atom-pair level has to keep everything any subblock pair could need
+    block_maxedges = Dict(
+        zizj => maximum(edges)
+        for (zizj, edges) in pairs(subblock_maxedges)
+    )
+    ij2images, ij2distances, images = build_ij2images(
+        atoms, nlist, block_maxedges; hermitian=hermitian
+    )
+
+    subblock_maxedges_nounits = Base.ImmutableDict(
+        (
+            key => ustrip.(value)
+            for (key, value) in pairs(subblock_maxedges)
+        )...,
+    )
+
+    # Sift the images of each atom pair once more, now against the cutoff of each subblock
+    # pair. Every image kept above is within the largest subblock cutoff of that atom pair,
+    # so at least one subblock pair survives for each key of ij2images
+    ij2isbjsb2images = map(keys(ij2images)) do ij
+        iat, jat = ij
+        images_ij = ij2images[ij]
+        distances_ij = ij2distances[ij]
+        edges_ij = subblock_maxedges_nounits[(species(atoms, iat), species(atoms, jat))]
+
+        isbjsb2images = Dictionary{NTuple{2,Int},Vector{SVector{3,Int}}}()
+        for isb in axes(edges_ij, 1), jsb in axes(edges_ij, 2)
+            # On-site subblock sparsity is symmetric in (isb, jsb) because the distance does
+            # not depend on the subblock, hence only the upper triangle is needed
+            # (see the docstring of SubBlockRealSparsity)
+            hermitian && iat == jat && jsb < isb && continue
+
+            images_isbjsb = SVector{3,Int}[
+                image
+                for (image, r) in zip(images_ij, distances_ij)
+                if r ≤ edges_ij[isb, jsb]
+            ]
+
+            isempty(images_isbjsb) && continue
+            insert!(isbjsb2images, (isb, jsb), images_isbjsb)
+        end
+
+        isbjsb2images
+    end
+
+    return SubBlockRealSparsity(ij2images, ij2isbjsb2images, images, hermitian)
+end
+
+# Walk the neighbour list once, collecting for each atom pair the images within the cutoff of
+# that pair together with the corresponding interatomic distances. Shared by the block-wise
+# sparsity builders: SubBlockRealSparsity needs the distances to sift the images against
+# per-subblock cutoffs without building a second neighbour list
+function build_ij2images(
+    atoms::AbstractSystem,
+    nlist::PairList{T},
+    maxedges::SpeciesPairAnyDict;
+    hermitian=false,
+) where {T}
     unique_ij = unique(zip(nlist.i, nlist.j))
     if hermitian
         unique_ij = [(i, j) for (i, j) in unique_ij if j ≥ i]
     end
 
     ij2images = Dictionary(unique_ij, [SVector{3,Int}[] for ij in unique_ij])
+    # `Dictionary` aliases the key vector as its backing store, so two dictionaries built from
+    # the same `unique_ij` object would share it and corrupt each other on `get!` insertion.
+    # Give the distances their own copy of the keys.
+    ij2distances = Dictionary(copy(unique_ij), [T[] for ij in unique_ij])
 
     maxedges_nounits = Base.ImmutableDict(
         (
@@ -90,6 +253,7 @@ function build_sparsity(
         r = norm(pair[3])
         if r ≤ maxedges_nounits[(species(atoms, i), species(atoms, j))]
             push!(ij2images[(i, j)], image)
+            push!(ij2distances[(i, j)], r)
         end
     end
 
@@ -106,13 +270,16 @@ function build_sparsity(
         # Add empty array if the key doesn't exist yet
         # (would be in the case of no i self-interactions across periodic boundaries)
         get!(Vector{SVector{3,Int}}, ij2images, ii)
+        get!(Vector{T}, ij2distances, ii)
         push!(ij2images[ii], SA[0, 0, 0])
+        push!(ij2distances[ii], zero(T))
     end
 
     # ij2images dictionary keys are constructed from the largest cutoff, which means
     # there is a chance that no images will be present for some of the keys. Such keys
     # need to be filtered out
     filter!(images_ij -> length(images_ij) > 0, ij2images)
+    ij2distances = getindices(ij2distances, keys(ij2images))
 
     # Finally, remap images such that each atom is assumed to be in the central unit cell
     # (NeighbourLists.jl yields images where the images of original atoms is taken into
@@ -132,7 +299,7 @@ function build_sparsity(
         images = union(images, -images)
     end
 
-    return BlockRealSparsity(ij2images, images, hermitian)
+    return ij2images, ij2distances, images
 end
 
 function get_maxedges(radii::SpeciesAnyDict{T}) where {T<:Number}
@@ -144,6 +311,63 @@ function get_maxedges(radii::SpeciesAnyDict{T}) where {T<:Number}
     )
     return maxedges
 end
+
+# Subblock resolved counterpart: each species pair maps to a matrix of cutoffs indexed by the
+# subblock indices of the two species
+function get_maxedges(radii::SpeciesAnyDict{V}) where {V<:AbstractVector{T}} where {T<:Number}
+    angstrom = unit(T) == NoUnits ? u"Å" : one(T)
+    maxedges = Dict(
+        (zi, zj) => [
+            (i_cut + j_cut) * angstrom
+            for i_cut in i_cuts, j_cut in j_cuts
+        ]
+        for (zi, i_cuts) in pairs(radii)
+        for (zj, j_cuts) in pairs(radii)
+    )
+    return maxedges
+end
+
+"""
+    get_subblock_radii(basisset) -> Dictionary{ChemicalSpecies,Vector}
+    get_subblock_radii(basis_z) -> Vector
+
+Return the interaction radius of every angular momentum subblock, read from the `:radius`
+entry of the `extras` field of its basis functions. Radii are given per subblock because all
+basis functions of a subblock share one radius — [`share_subblock`](@ref) compares `extras`, so
+a differing radius would place the basis functions in different subblocks to begin with.
+
+Values may be numbers (optionally with units) or `Symbol`s / strings parsed as `Float64`; those
+without units are assumed to be in Å. Throws an `ArgumentError` if a subblock carries no
+`:radius`.
+"""
+function get_subblock_radii(basisset::BasisSetMetadata)
+    unique_species_keys = Indices(keys(basisset.basis))
+    return map(unique_species_keys) do z
+        get_subblock_radii(basis_species(basisset, z))
+    end
+end
+
+function get_subblock_radii(basis_z::AbstractVector{<:BasisMetadata})
+    ranges = get_subblock_ranges(basis_z)
+    return [get_basis_radius(basis_z[first(subblock)]) for subblock in ranges]
+end
+
+function get_basis_radius(basisf::BasisMetadata)
+    extras = getfield(basisf, :extras)
+    if isnothing(extras) || !haskey(extras, :radius)
+        throw(
+            ArgumentError(
+                "get_subblock_radii: basis function $(basisf) carries no `:radius` entry " *
+                "in its extras, which is required to resolve sparsity per subblock",
+            ),
+        )
+    end
+    return parse_basis_radius(extras[:radius])
+end
+
+parse_basis_radius(radius::Number) = radius
+parse_basis_radius(radius::Symbol) = parse(Float64, String(radius))
+parse_basis_radius(radius::AbstractString) = parse(Float64, radius)
 
 ### SPARSITY CONVERSIONS ###
 
