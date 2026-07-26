@@ -18,7 +18,10 @@ for format conversion, composing three stages:
 
 # Keyword arguments
 - `radii=nothing`: if given, build output sparsity from a neighbour list with these radii
-  instead of converting the input sparsity.
+  instead of converting the input sparsity. Per-species radii (one scalar per `ChemicalSpecies`)
+  build an atom-pair resolved sparsity; per-subblock radii (one cutoff vector per species, or a
+  `BasisSetMetadata` carrying `:radius` extras) build a subblock resolved one — see
+  [`build_sparsity`](@ref).
 - `hermitian=nothing`: override hermicity of the output (defaults to input's hermicity).
 - `float=nothing`: override the floating-point element type (defaults to input's).
 - `out_shconv=nothing`: explicit output SH convention (defaults to the output source's default).
@@ -172,7 +175,8 @@ Convert metadata from one format to another. This is a three-stage pipeline:
 chosen automatically based on which extra fields are present.
 
 # Keyword arguments
-- `radii=nothing`: build sparsity from neighbour list instead of converting.
+- `radii=nothing`: build sparsity from neighbour list instead of converting. Per-species radii,
+  or per-subblock radii (a cutoff vector per species).
 - `hermitian=nothing`: override hermicity (defaults to input's).
 - `out_shconv=nothing`: explicit output SH convention.
 - `subbasis=nothing`: reduce basis to this subset of orbitals.
@@ -265,6 +269,11 @@ end
 Metadata-level sparsity conversion wrapper. If `radii` is provided, builds a new sparsity
 pattern from a neighbour list; otherwise converts the input metadata's existing sparsity to
 type `Sₒᵤₜ`, optionally changing hermicity.
+
+`radii` is passed straight to [`build_sparsity`](@ref), which dispatches on it: per-species
+radii build an atom-pair resolved sparsity such as [`BlockRealSparsity`](@ref), whereas
+per-subblock radii (a cutoff vector per species) build a [`SubBlockRealSparsity`](@ref).
+`Sₒᵤₜ` must agree with the form of `radii` given.
 """
 function convert_sparsity(
     ::Type{Sₒᵤₜ}, in_metadata::AbstractMetadata;

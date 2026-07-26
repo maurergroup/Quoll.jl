@@ -189,6 +189,12 @@ op_atoms(metadata::AbstractMetadata) = op_atoms(op_basic_metadata(metadata))
 
 op_hermicity(metadata::AbstractMetadata) = op_hermicity(op_basic_metadata(metadata))
 
+# Formats declare their sparsity type on their metadata alias (see `src/operators/`), which is
+# what the conversion machinery dispatches on. This fallback reads it off the type parameter
+# instead, so that metadata assembled around a sparsity no format declares (e.g. a
+# `SubBlockRealSparsity` used purely to carry a pattern) still resolves
+op_sparsity_type(::Type{<:AbstractMetadata{O,X,S}}) where {O,X,S} = S
+
 ### DATA ###
 
 """
