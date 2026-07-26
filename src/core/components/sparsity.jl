@@ -22,6 +22,18 @@ struct CSCRecipSparsity <: AbstractSparsity
     hermitian::Bool
 end
 
+"""
+    BlockRealSparsity
+
+Real-space sparsity resolved per atom pair. `ij2images` maps each atom pair `(i, j)` to the
+lattice translations `R` for which that block is retained, and `images` is the union of all such
+translations. This is the sparsity of the canonical block-real operator format and the layout its
+data follows.
+
+When `hermitian` is `true`, only `j ≥ i` atom pairs are stored (off-site partners follow by
+Hermitian conjugation), while on-site pairs keep every image (both `R` and `-R`). See
+[`SubBlockRealSparsity`](@ref) for the finer, angular-momentum-subblock-resolved variant.
+"""
 struct BlockRealSparsity <: AbstractSparsity
     ij2images::Dictionary{NTuple{2,Int},Vector{SVector{3,Int}}}
     images::Vector{SVector{3,Int}}
@@ -81,8 +93,8 @@ end
     build_sparsity(::Type{S}, atoms, basisset; hermitian=false)
 
 Build a sparsity pattern of type `S` from an atomic system and interaction radii. Constructs a
-neighbour list — whose cutoff is derived from `radii` via [`get_maxedges`](@ref) and
-[`get_nlist_cut`](@ref) — and retains pairs within the sum of their radii.
+neighbour list — whose cutoff is derived from `radii` via `get_maxedges` and `get_nlist_cut` —
+and retains pairs within the sum of their radii.
 
 `radii` may be:
 
