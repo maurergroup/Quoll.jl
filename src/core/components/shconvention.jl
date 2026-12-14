@@ -125,10 +125,34 @@ function Base.:(∘)(
     return SHConvention{lmax}(orders, shifts, phases)
 end
 
+# The tables of a convention end at its lmax
+function check_l(l, ::SHConvention{lmax}) where {lmax}
+    if l > lmax
+        throw(
+            ArgumentError(
+                "a basis function has l = $l, and the spherical harmonics convention is " *
+                "defined up to l = $lmax",
+            ),
+        )
+    end
+    return nothing
+end
+
 # ib_sub: basis function index in a subblock
-get_order(l, ib_sub, shconv::SHConvention) = shconv.orders[l + 1][ib_sub]
-get_shift(l, ib_sub, shconv::SHConvention) = shconv.shifts[l + 1][ib_sub]
-get_phase(l, ib_sub, shconv::SHConvention) = shconv.phases[l + 1][ib_sub]
+function get_order(l, ib_sub, shconv::SHConvention)
+    check_l(l, shconv)
+    return shconv.orders[l + 1][ib_sub]
+end
+
+function get_shift(l, ib_sub, shconv::SHConvention)
+    check_l(l, shconv)
+    return shconv.shifts[l + 1][ib_sub]
+end
+
+function get_phase(l, ib_sub, shconv::SHConvention)
+    check_l(l, shconv)
+    return shconv.phases[l + 1][ib_sub]
+end
 
 """
     precompute_shifts(basis, shconv) -> ImmutableDict
