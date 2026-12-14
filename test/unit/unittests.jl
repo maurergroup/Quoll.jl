@@ -115,3 +115,7 @@ end
 @safetestset "Parser.jl" begin
     include("Parser.jl")
 end
+
+@safetestset "fixes" begin
+    include("fixes/fixes.jl")
+end
