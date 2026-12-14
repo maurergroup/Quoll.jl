@@ -126,9 +126,15 @@ const Overlap = OperatorKind{:Overlap}
     allows_symmetry(operatorkinds)
     allows_symmetry(operatorkind::OperatorKind)
 
-Check whether k-point symmetry reduction is valid. Returns `false` if any operator has a
-non-trivial spin tag (`:up`, `:down`, `:soc`), since spin-polarised operators generally
-break the spatial symmetry used for k-point reduction.
+Check whether the reduction of a k-point grid by crystal symmetry is valid for the operators.
+Returns `false` if any operator has a non-trivial spin tag (`:up`, `:down`, `:soc`): the
+rotations are those of the atomic positions, found without the magnetic moments, so they
+need not be symmetries of a spin-polarised operator.
+
+Time reversal is a separate question and does not use this function. A channel of a
+collinear calculation is a real matrix in real space, so `H(-k) = conj(H(k))` holds for it
+as it does without spin, and spin-orbit coupling alone breaks it (see
+`Quoll.Parser.allows_time_reversal`).
 """
 function allows_symmetry(operatorkinds)
     return all(allows_symmetry, operatorkinds)

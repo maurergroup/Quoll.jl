@@ -183,9 +183,11 @@ Tweaks the symmetry reduction used when building the k-point grid.
 | `space_group`      | int        | `nothing`   | Override the detected space group (1–230). Might be used for 2D band structures in the future. |
 | `symprec`          | float      | `1e-5`      | Symmetry-detection tolerance in Å passed to Spglib.                         |
 
-Quoll makes conservative automatic choices: spin-polarised operators turn off
-the symmetries, and basis-projection turns off crystal symmetry (which the
-projection code does not currently handle). You can
+Quoll makes conservative automatic choices: spin-orbit operators turn off time
+reversal, every spin-polarised operator (collinear or spin-orbit) turns off
+crystal symmetry, and basis-projection turns off crystal symmetry (which the
+projection code does not currently handle). A collinear channel keeps time
+reversal, because it is a real matrix in real space. You can
 force either on by setting the corresponding key explicitly — but see
 [`src/parser/methods.jl`](https://github.com/maurergroup/Quoll.jl/blob/main/src/parser/methods.jl)
 for the cases where the parser will refuse.
