@@ -90,12 +90,8 @@ end
         paths = ["rs_hamiltonian_up.h5", "rs_hamiltonian_down.out", "rs_overlap.h5"]
         root, abspaths = create_temptree(paths)
         found_operatorkinds = find_operatorkinds(Quoll.FHIaimsCSCSpinRealMetadata, root)
-        @test Set(found_operatorkinds) ==
-            Set([
-            Overlap(; source=:ref, spin=:up),
-            Overlap(; source=:ref, spin=:down),
-            Hamiltonian(; source=:ref, spin=:up),
-        ])
+        # The overlap has no spin: the spin format finds the Hamiltonian alone
+        @test found_operatorkinds == [Hamiltonian(; source=:ref, spin=:up)]
 
         paths = ["rs_overlap.out"]
         root, abspaths = create_temptree(paths)

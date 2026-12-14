@@ -416,10 +416,11 @@ get_avail_operatorkinds(::Type{<:DeepHBlockNoSpinRealMetadata}) = [
     Overlap(; source=:ref),
 ]
 
+# No overlap: `overlaps.h5` of a spin-orbit directory holds the overlap without spin, in
+# blocks of the spatial basis, and is read with `DeepHBlockNoSpinRealMetadata`
 get_avail_operatorkinds(::Type{<:DeepHBlockSpinRealMetadata}) = [
     Hamiltonian(; source=:ref, spin=:soc),
     Hamiltonian(; source=:pred, spin=:soc),
-    Overlap(; source=:ref, spin=:soc),
 ]
 
 # DeepHBlockNoSpinRealMetadata
@@ -451,7 +452,15 @@ get_avail_filename(
     ::Tuple{Val{:Hamiltonian},Pair{Val{:source},Val{:pred}},Pair{Val{:spin},Val{:soc}}},
 ) = "hamiltonians_pred.h5"
 
-get_avail_filename(
-    ::Type{<:DeepHBlockSpinRealMetadata},
-    ::Tuple{Val{:Overlap},Pair{Val{:source},Val{:ref}},Pair{Val{:spin},Val{:soc}}},
-) = "overlaps.h5"
+# The reader asks for the file name before it builds the spins, so an overlap is refused
+# here with the sentence of `SpinsMetadata`
+function get_avail_filename(
+    ::Type{<:DeepHBlockSpinRealMetadata}, ::Tuple{Val{:Overlap},Vararg{Pair}}
+)
+    return throw(
+        ArgumentError(
+            "the spin-orbit DeepH format has no overlap: `overlaps.h5` holds the overlap " *
+            "without spin, in blocks of the spatial basis. " * SPINLESS_OVERLAP_HINT,
+        ),
+    )
+end

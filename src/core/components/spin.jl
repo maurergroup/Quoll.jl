@@ -27,11 +27,21 @@ function spins_species(spins::SpinsMetadata, z::ChemicalSpecies)
     return spins.spins[z]
 end
 
+# What to do about an overlap where a spin layout is asked for
+const SPINLESS_OVERLAP_HINT =
+    "The overlap of a spin-polarised calculation has no spin: read `Overlap(source=:ref)` " *
+    "with the format without spin (`DeepHBlockNoSpinRealMetadata` or " *
+    "`FHIaimsCSCNoSpinRealMetadata`; \"DeepH\" or \"FHI-aims\" in an input file)."
+
 """
     SpinsMetadata(source, kind, basisset)
 
 Construct `SpinsMetadata` from an operator kind's `:spin` tag. Dispatches on the spin tag
 value (`:up`, `:down`, `:soc`) to build the appropriate per-species spin vectors.
+
+Only a `Hamiltonian` has a spin layout. Any other kind throws an `ArgumentError`: the
+overlap of a spin-polarised calculation has no spin and is read with the format without
+spin.
 """
 function SpinsMetadata(
     source::AbstractSource, kind::OperatorKind, basisset::BasisSetMetadata
@@ -43,6 +53,15 @@ function SpinsMetadata(
     source::AbstractSource, kind::Hamiltonian, basis::SpeciesAnyDict
 )
     return SpinsMetadata(source, Val(kind.spin), basis)
+end
+
+function SpinsMetadata(::AbstractSource, kind::OperatorKind, ::SpeciesAnyDict)
+    return throw(
+        ArgumentError(
+            "the kind $(kind) has no spin layout in Quoll: only a Hamiltonian has one. " *
+            SPINLESS_OVERLAP_HINT,
+        ),
+    )
 end
 
 function SpinsMetadata(
@@ -128,5 +147,20 @@ end
 
 Make final changes due to the source change (e.g. reorder up and down spins if the two
 sources don't agree). This often might leave the spins unchanged.
+
+A pair of sources needs a method of its own. Without one an `ArgumentError` is thrown:
+operators with spin cannot be converted between the two sources.
 """
-function convert_spins_source end
+function convert_spins_source(
+    ::SpinsMetadata, ::BasisSetMetadata, in_source::AbstractSource,
+    out_source::AbstractSource,
+)
+    return throw(
+        ArgumentError(
+            "operators with spin cannot be converted from $(nameof(typeof(in_source))) to " *
+            "$(nameof(typeof(out_source))): Quoll has no conversion of spins for this pair " *
+            "of sources. For FHI-aims this means that Quoll has no collinear path: a " *
+            "collinear Hamiltonian can be loaded and cannot be converted",
+        ),
+    )
+end
