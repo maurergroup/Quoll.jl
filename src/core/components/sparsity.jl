@@ -94,7 +94,8 @@ end
 
 Build a sparsity pattern of type `S` from an atomic system and interaction radii. Constructs a
 neighbour list — whose cutoff is derived from `radii` via `get_maxedges` and `get_nlist_cut` —
-and retains pairs within the sum of their radii.
+and retains pairs within the sum of their radii. A pair at a distance equal to the sum of its
+radii is retained.
 
 `radii` may be:
 
@@ -144,11 +145,19 @@ function build_sparsity(
     return build_sparsity(S, atoms, get_subblock_radii(basisset); hermitian=hermitian)
 end
 
+# NeighbourLists.jl keeps a pair when d < cutoff, and the builders keep it when d ≤ the
+# cutoff of its pair. The list is built a little beyond the largest cutoff, so that the
+# second rule alone decides.
+const NLIST_MARGIN = 1e-8
+
 # Compute the neighbour list cutoff from the species-pair cutoffs, whatever their shape:
 # a single value per pair (per-species radii) or a matrix per pair (per-subblock radii)
-get_nlist_cut(maxedges::SpeciesPairAnyDict{<:Number}) = maximum(values(maxedges))
-get_nlist_cut(maxedges::SpeciesPairAnyDict{<:AbstractArray}) =
-    maximum(maximum, values(maxedges))
+function get_nlist_cut(maxedges::SpeciesPairAnyDict{<:Number})
+    return maximum(values(maxedges)) * (1 + NLIST_MARGIN)
+end
+function get_nlist_cut(maxedges::SpeciesPairAnyDict{<:AbstractArray})
+    return maximum(maximum, values(maxedges)) * (1 + NLIST_MARGIN)
+end
 
 function build_sparsity(
     ::Type{<:BlockRealSparsity},
