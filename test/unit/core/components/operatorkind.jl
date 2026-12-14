@@ -21,9 +21,15 @@ end
     h2 = Hamiltonian(source = :ref, spin = :soc)
     @test Quoll.allows_symmetry(h2) == false
 
+    h3 = Hamiltonian(source = :ref, spin = :up)
+    @test Quoll.allows_symmetry(h3) == false
+
     s = Overlap(source = :ref)
     operatorkinds = [h2, s]
     @test Quoll.allows_symmetry(operatorkinds) == false
+
+    operatorkinds = [h1, s]
+    @test Quoll.allows_symmetry(operatorkinds) == true
 end
 
 @testset "get_tags" begin

@@ -207,3 +207,35 @@ end
     error_metrics = DummyErrorParams(true, false, false)
     @test_throws ArgumentError Quoll.Parser.search_clashes(true, error_metrics)
 end
+
+@testset "allows_time_reversal" begin
+    h_nospin = Hamiltonian(; source=:ref)
+    h_up = Hamiltonian(; source=:ref, spin=:up)
+    h_down = Hamiltonian(; source=:ref, spin=:down)
+    h_soc = Hamiltonian(; source=:ref, spin=:soc)
+    s = Overlap(; source=:ref)
+
+    @test Quoll.Parser.allows_time_reversal([h_nospin, s]) == true
+
+    # A channel of a collinear calculation is a real matrix in real space
+    @test Quoll.Parser.allows_time_reversal([h_up]) == true
+    @test Quoll.Parser.allows_time_reversal([h_up, h_down]) == true
+
+    @test Quoll.Parser.allows_time_reversal([h_soc]) == false
+    @test Quoll.Parser.allows_time_reversal([h_up, h_soc]) == false
+end
+
+@testset "allows_crystal_symmetry" begin
+    h_nospin = Hamiltonian(; source=:ref)
+    h_up = Hamiltonian(; source=:ref, spin=:up)
+    h_soc = Hamiltonian(; source=:ref, spin=:soc)
+    s = Overlap(; source=:ref)
+
+    basis_projection = nothing
+    @test Quoll.Parser.allows_crystal_symmetry([h_nospin, s], basis_projection) == true
+    @test Quoll.Parser.allows_crystal_symmetry([h_up], basis_projection) == false
+    @test Quoll.Parser.allows_crystal_symmetry([h_soc], basis_projection) == false
+
+    basis_projection = true
+    @test Quoll.Parser.allows_crystal_symmetry([h_nospin, s], basis_projection) == false
+end

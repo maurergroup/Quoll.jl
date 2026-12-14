@@ -136,6 +136,61 @@ using Main.TestUtils
                 end
             end
         end
+
+        @testset "Pair at the cutoff" begin
+            # H₁--H₂ and, far from them, Li₃----Li₄ at a distance d. The coordinates are
+            # integers, so that the distances are exact:
+            #     d(1, 2) = 2, d(3, 4) = d
+            # while the cutoffs are
+            #     H-H = 2, H-Li = 3, Li-Li = 4 (the largest)
+            cellvecs = SA[
+                SA[64.0,  0.0,  0.0],
+                SA[ 0.0, 64.0,  0.0],
+                SA[ 0.0,  0.0, 64.0],
+            ]u"Å"
+
+            function make_atoms(d)
+                return periodic_system(
+                    [
+                        ChemicalSpecies(:H)  => SA[1.0,      1.0, 1.0]u"Å",
+                        ChemicalSpecies(:H)  => SA[3.0,      1.0, 1.0]u"Å",
+                        ChemicalSpecies(:Li) => SA[1.0,     33.0, 1.0]u"Å",
+                        ChemicalSpecies(:Li) => SA[1.0 + d, 33.0, 1.0]u"Å",
+                    ],
+                    cellvecs,
+                )
+            end
+            radii = Dict(ChemicalSpecies(:H) => 1.0u"Å", ChemicalSpecies(:Li) => 2.0u"Å")
+
+            # A pair at a distance equal to the sum of its radii is retained, whether that
+            # sum is the largest cutoff (Li-Li) or not (H-H)
+            ref_ij2images = dictionary([
+                (1, 1) => [SA[0, 0, 0]],
+                (1, 2) => [SA[0, 0, 0]],
+                (2, 2) => [SA[0, 0, 0]],
+                (3, 3) => [SA[0, 0, 0]],
+                (3, 4) => [SA[0, 0, 0]],
+                (4, 4) => [SA[0, 0, 0]],
+            ])
+
+            block_sparsity = Quoll.build_sparsity(
+                Quoll.BlockRealSparsity, make_atoms(4.0), radii, hermitian=true
+            )
+
+            @test sort(keys(block_sparsity.ij2images)) == sort(keys(ref_ij2images))
+            for ij in keys(ref_ij2images)
+                ij ∈ keys(block_sparsity.ij2images) || continue
+                @test sort(block_sparsity.ij2images[ij]) == sort(ref_ij2images[ij])
+            end
+
+            # A pair beyond the sum of its radii is not retained, even if it is still
+            # within the cutoff of the neighbour list (see `Quoll.NLIST_MARGIN`)
+            d = 4.0 * (1 + Quoll.NLIST_MARGIN / 2)
+            block_sparsity = Quoll.build_sparsity(
+                Quoll.BlockRealSparsity, make_atoms(d), radii, hermitian=true
+            )
+            @test (3, 4) ∉ keys(block_sparsity.ij2images)
+        end
     end
 
     @testset "From CSCRealSparsity" begin
@@ -410,6 +465,102 @@ end
 
                 @test_throws ArgumentError Quoll.build_sparsity(
                     Quoll.SubBlockRealSparsity, atoms, basisset_noradius
+                )
+            end
+        end
+
+        @testset "Pair at the cutoff" begin
+            # H₁--H₂ and, far from them, Li₃----Li₄ at a distance d. The coordinates are
+            # integers, so that the distances are exact:
+            #     d(1, 2) = 2, d(3, 4) = d
+            cellvecs = SA[
+                SA[64.0,  0.0,  0.0],
+                SA[ 0.0, 64.0,  0.0],
+                SA[ 0.0,  0.0, 64.0],
+            ]u"Å"
+            Li = ChemicalSpecies(:Li)
+
+            function make_atoms(d)
+                return periodic_system(
+                    [
+                        H  => SA[1.0,      1.0, 1.0]u"Å",
+                        H  => SA[3.0,      1.0, 1.0]u"Å",
+                        Li => SA[1.0,     33.0, 1.0]u"Å",
+                        Li => SA[1.0 + d, 33.0, 1.0]u"Å",
+                    ],
+                    cellvecs,
+                )
+            end
+
+            # One subblock for H with a radius of 1 Å, and two for Li: s with a radius of
+            # 2 Å (isb = 1) and p with a radius of 1 Å (isb = 2). The subblock pair cutoffs
+            # are therefore
+            #     H-H: ss = 2
+            #     Li-Li: ss = 4 (the largest), sp = ps = 3, pp = 2
+            radii = dictionary([H => [1.0], Li => [2.0, 1.0]])
+
+            ref_onsite_H = dictionary([
+                (1, 1) => [SA[0, 0, 0]],
+            ])
+            ref_onsite_Li = dictionary([
+                (1, 1) => [SA[0, 0, 0]],
+                (1, 2) => [SA[0, 0, 0]],
+                (2, 2) => [SA[0, 0, 0]],
+            ])
+
+            # d = 4: H-H and Li-Li are both at their ss cutoff, and are retained
+            ref_ij2isbjsb2images = dictionary([
+                (1, 1) => ref_onsite_H,
+                (1, 2) => dictionary([
+                    (1, 1) => [SA[0, 0, 0]],
+                ]),
+                (2, 2) => ref_onsite_H,
+                (3, 3) => ref_onsite_Li,
+                (3, 4) => dictionary([
+                    (1, 1) => [SA[0, 0, 0]],
+                ]),
+                (4, 4) => ref_onsite_Li,
+            ])
+
+            subblock_sparsity = Quoll.build_sparsity(
+                Quoll.SubBlockRealSparsity, make_atoms(4.0), radii, hermitian=true
+            )
+
+            @test sort(keys(subblock_sparsity.ij2isbjsb2images)) ==
+                sort(keys(ref_ij2isbjsb2images))
+            for ij in keys(ref_ij2isbjsb2images)
+                ij ∈ keys(subblock_sparsity.ij2isbjsb2images) || continue
+                test_isbjsb2images(
+                    subblock_sparsity.ij2isbjsb2images[ij], ref_ij2isbjsb2images[ij]
+                )
+            end
+
+            # d = 3: Li-Li is at its sp cutoff, so sp and ps are retained besides ss
+            ref_ij2isbjsb2images = dictionary([
+                (1, 1) => ref_onsite_H,
+                (1, 2) => dictionary([
+                    (1, 1) => [SA[0, 0, 0]],
+                ]),
+                (2, 2) => ref_onsite_H,
+                (3, 3) => ref_onsite_Li,
+                (3, 4) => dictionary([
+                    (1, 1) => [SA[0, 0, 0]],
+                    (1, 2) => [SA[0, 0, 0]],
+                    (2, 1) => [SA[0, 0, 0]],
+                ]),
+                (4, 4) => ref_onsite_Li,
+            ])
+
+            subblock_sparsity = Quoll.build_sparsity(
+                Quoll.SubBlockRealSparsity, make_atoms(3.0), radii, hermitian=true
+            )
+
+            @test sort(keys(subblock_sparsity.ij2isbjsb2images)) ==
+                sort(keys(ref_ij2isbjsb2images))
+            for ij in keys(ref_ij2isbjsb2images)
+                ij ∈ keys(subblock_sparsity.ij2isbjsb2images) || continue
+                test_isbjsb2images(
+                    subblock_sparsity.ij2isbjsb2images[ij], ref_ij2isbjsb2images[ij]
                 )
             end
         end

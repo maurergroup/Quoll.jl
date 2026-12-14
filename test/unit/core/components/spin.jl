@@ -99,6 +99,20 @@ end
             b => vcat(fill(Quoll.⬆, 4), fill(Quoll.⬇, 4)),
         )
     end
+
+    @testset "Overlap" begin
+        # Only a Hamiltonian has a spin layout: the overlap has no spin
+        @test_throws ArgumentError Quoll.SpinsMetadata(
+            DummySource(),
+            Overlap(source = :foo, spin = :up),
+            basisset,
+        )
+        @test_throws ArgumentError Quoll.SpinsMetadata(
+            DummySource(),
+            Overlap(source = :foo),
+            basisset,
+        )
+    end
 end
 
 @testset "reduce_spins" begin
@@ -127,4 +141,23 @@ end
     @test spins_reduced.soc == spins_reduced_ref.soc
     @test spins_reduced.spins == spins_reduced_ref.spins
 
+end
+
+@testset "convert_spins_source" begin
+    spins = Quoll.SpinsMetadata(
+        DummySource(),
+        Hamiltonian(source = :foo, spin = :up),
+        basisset,
+    )
+
+    # Spins are converted between pairs of sources that have a method of their own
+    @test Quoll.convert_spins_source(
+        spins, basisset, Quoll.DeepHSource(), Quoll.CanonicalSource()
+    ) == spins
+    @test_throws ArgumentError Quoll.convert_spins_source(
+        spins, basisset, DummySource(), Quoll.CanonicalSource()
+    )
+    @test_throws ArgumentError Quoll.convert_spins_source(
+        spins, basisset, Quoll.FHIaimsSource(), Quoll.CanonicalSource()
+    )
 end

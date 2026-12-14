@@ -90,13 +90,16 @@ end
         paths = ["rs_hamiltonian_up.h5", "rs_hamiltonian_down.out", "rs_overlap.h5"]
         root, abspaths = create_temptree(paths)
         found_operatorkinds = find_operatorkinds(Quoll.FHIaimsCSCSpinRealMetadata, root)
-        # The overlap has no spin: the spin format finds the Hamiltonian alone
-        @test found_operatorkinds == [Hamiltonian(; source=:ref, spin=:up)]
+        # The overlap has no spin: it is found by the format without spin only
+        @test Set(found_operatorkinds) == Set([Hamiltonian(; source=:ref, spin=:up)])
 
         paths = ["rs_overlap.out"]
         root, abspaths = create_temptree(paths)
         found_operatorkinds = find_operatorkinds(Quoll.FHIaimsCSCNoSpinRealMetadata, root)
         @test Set(found_operatorkinds) == Set([Overlap(; source=:ref)])
+
+        found_operatorkinds = find_operatorkinds(Quoll.FHIaimsCSCSpinRealMetadata, root)
+        @test isempty(found_operatorkinds)
 
         paths = ["foo"]
         root, abspaths = create_temptree(paths)
@@ -205,6 +208,22 @@ end
                 )
                 @test Quoll.unwrap_data(operator_data) ≈
                     rs_hamiltonian[begin:(end - 1)] * Quoll.HARTREE_CODATA_2002
+            end
+        end
+
+        @testset "Overlap" begin
+            rs_overlap = Float64[1, 2, 3, 4, 4, 5, 0]
+
+            setupteardown_tmp() do
+                open("rs_overlap.out", "w") do io
+                    writedlm(io, rs_overlap)
+                end
+                operator_data = Quoll.load_data(
+                    Quoll.FHIaimsCSCNoSpinRealMetadata, pwd(), Overlap(; source=:ref)
+                )
+
+                # Only the Hamiltonian is converted from Hartree to eV
+                @test Quoll.unwrap_data(operator_data) ≈ rs_overlap[begin:(end - 1)]
             end
         end
     end
