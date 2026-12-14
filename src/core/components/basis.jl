@@ -56,8 +56,12 @@ end
 """
     share_subblock(b1::BasisMetadata, b2::BasisMetadata) -> Bool
 
-Return `true` if `b1` and `b2` belong to the same angular momentum subblock (same species,
-`n`, `l`, and extras — only `m` may differ).
+Return `true` if `b1` and `b2` have the labels of the same angular momentum subblock (same
+species, `n`, `l`, and extras — only `m` may differ).
+
+Equal labels are necessary for two basis functions to belong to one subblock, and not
+sufficient: a subblock holds each `m` once, so two shells with equal labels that follow one
+another are two subblocks (see [`get_subblock_ranges`](@ref)).
 """
 function share_subblock(b1::BasisMetadata, b2::BasisMetadata)
     return (
@@ -98,6 +102,9 @@ get_unique_species(basisset::BasisSetMetadata) = unique(basisset.atom2species)
     get_angular_momenta(basis) -> Vector{Int}
 
 Return the angular momentum `l` of each subblock's representative basis function.
+
+Subblocks with equal labels (see [`share_subblock`](@ref)) have one representative and give
+one entry: the up and the down copy of a shell in a spin-orbit basis are listed once.
 """
 function get_angular_momenta(basis::AbstractVector{T}) where {T<:BasisMetadata}
     return getfield.(get_basis_per_subblock(basis), :l)
@@ -110,6 +117,15 @@ end
 Return contiguous index ranges for each angular momentum subblock. The `BasisSetMetadata`
 form returns a `Dictionary{ChemicalSpecies, Vector{UnitRange{Int}}}`. It is assumed that
 all basis functions belonging to a sublock are next to each other.
+
+A subblock is a run of neighbouring basis functions with equal labels (see
+[`share_subblock`](@ref)) in which each `m` comes once: a run also ends where an `m` comes a
+second time. This keeps apart two shells with equal labels that follow one another:
+
+  - the up and the down copy of a shell in a spin-orbit basis, which lists the basis functions
+    of a species twice, and
+  - shells of equal `(n, l)` whose arbitrary degeneracy has not been lifted (see
+    [`lift_arbitrary_degeneracy`](@ref)).
 """
 function get_subblock_ranges(basisset::BasisSetMetadata)
     ranges_dict = Dictionary{ChemicalSpecies,Vector{UnitRange{Int}}}()
@@ -120,28 +136,22 @@ function get_subblock_ranges(basisset::BasisSetMetadata)
 end
 
 function get_subblock_ranges(basis_z::AbstractVector{<:BasisMetadata})
-    # Get a list which shows whether the next basis function belongs to the same subblock.
-    # If false, then the next basis function belongs to a different subblock,
-    # which makes it straightforward to get ranges of subblocks. An additional zero
-    # is pushed to the end of the list to make the subsequent loop easier
-    next_in_subblock_list = map(
-        i -> share_subblock(basis_z[i], basis_z[i + 1]),
-        Base.Iterators.take(eachindex(basis_z), length(basis_z) - 1),
-    )
-    push!(next_in_subblock_list, false)
-
     ranges = UnitRange{Int}[]
+    isempty(basis_z) && return ranges
     interval_start = firstindex(basis_z)
 
-    for (i, next_in_subblock) in zip(eachindex(basis_z), next_in_subblock_list)
-        if !next_in_subblock
-            interval_end = i
-            push!(ranges, interval_start:interval_end)
-
-            # Update the start of the interval
-            interval_start = interval_end + 1
+    for i in (firstindex(basis_z) + 1):lastindex(basis_z)
+        # The next subblock starts where the labels change, or where an m comes a second
+        # time: a subblock holds each m once, and a spin-orbit basis lists the functions
+        # of a species twice with equal labels (up, then down)
+        same_labels = share_subblock(basis_z[i - 1], basis_z[i])
+        repeated_m = any(j -> basis_z[j].m == basis_z[i].m, interval_start:(i - 1))
+        if !same_labels || repeated_m
+            push!(ranges, interval_start:(i - 1))
+            interval_start = i
         end
     end
+    push!(ranges, interval_start:lastindex(basis_z))
 
     return ranges
 end
@@ -161,14 +171,14 @@ Return `true` if `bs1` and `bs2` describe the same set of basis functions, allow
 `z`, `n`, `l` and `m` must match exactly, as must `atom2species`, the species, and — per
 species — the subblock structure.
 
-!!! note "Subblock boundaries depend on extras"
-    Via [`share_subblock`](@ref), `extras` also decide where subblock boundaries fall, and each
-    basis set is decomposed independently. An `extras` key present on only one side can
-    therefore *split* a subblock the other side keeps merged, in which case the subblock
-    structures differ and this returns `false` even though every basis function is
-    extras-compatible. This needs unlifted arbitrary degeneracy to arise (see
-    [`lift_arbitrary_degeneracy`](@ref)), and [`cast_basisset`](@ref) rejects such pairs up
-    front, so it is rare in practice.
+!!! note "Subblock boundaries"
+
+    Each basis set is decomposed into subblocks independently (see
+    [`get_subblock_ranges`](@ref)): a subblock ends where the labels `(z, n, l, extras)`
+    change, or where an `m` comes a second time. Two complete shells that follow one another
+    are therefore two subblocks on both sides, whether `extras` tell them apart or not. In
+    particular, two basis sets are decomposed alike whether or not an arbitrary degeneracy
+    was lifted in one of them (see [`lift_arbitrary_degeneracy`](@ref)).
 """
 function same_basisset(bs1::BasisSetMetadata, bs2::BasisSetMetadata)
     bs1.atom2species == bs2.atom2species || return false
