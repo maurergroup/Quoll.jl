@@ -67,9 +67,20 @@ The `operators` key accepts shorthand strings that expand to one or more
 | `"Hnospin"`  | non-spin Hamiltonians                                   |
 | `"Hspin"`    | spin-polarised Hamiltonians (`spin=:up`, `:down`, `:soc`) |
 | `"Snospin"`  | non-spin Overlaps                                       |
-| `"Sspin"`    | spin-polarised Overlaps                                 |
+| `"Sspin"`    | Overlaps with a spin tag (no format reads one, see below) |
 
 For bespoke selections, extend the `get_operatorkinds` dispatch table.
+
+The spin formats (`"FHI-aims-spin"`, `"DeepH-spin"`) read Hamiltonians only, and
+that is their default for `operators`. The overlap of a spin-polarised
+calculation has no spin: FHI-aims writes one `rs_overlap.*` for both channels,
+and `overlaps.h5` of a spin-orbit DeepH directory holds blocks of the spatial
+basis. It is read with the format without spin (`"FHI-aims"`, `"DeepH"`). An
+input file that names a spin format and asks for an overlap (`"S"`) is refused
+when it is read. Quoll cannot yet use such an overlap together with a
+Hamiltonian of a spin format, so a projection or a post-processing step that
+needs the overlap is not available for spin-polarised input, and a collinear
+Hamiltonian of FHI-aims can be loaded but not converted.
 
 ### Radii
 

@@ -322,11 +322,11 @@ get_avail_operatorkinds(::Type{<:FHIaimsCSCNoSpinRealMetadata}) = [
     Overlap(; source=:ref),
 ]
 
+# No overlap: FHI-aims writes one `rs_overlap.*` for both channels, without spin, and it is
+# read with `FHIaimsCSCNoSpinRealMetadata`
 get_avail_operatorkinds(::Type{<:FHIaimsCSCSpinRealMetadata}) = [
     Hamiltonian(; source=:ref, spin=:up),
     Hamiltonian(; source=:ref, spin=:down),
-    Overlap(; source=:ref, spin=:up),
-    Overlap(; source=:ref, spin=:down),
 ]
 
 function get_avail_filenames(
@@ -390,15 +390,3 @@ get_avail_filename(
     ::Tuple{Val{:Hamiltonian},Pair{Val{:source},Val{:ref}},Pair{Val{:spin},Val{:down}}},
     ::Val{:plain},
 ) = "rs_hamiltonian_dn.out"
-
-get_avail_filename(
-    ::Type{<:FHIaimsCSCSpinRealMetadata},
-    ::Tuple{Val{:Overlap},Pair{Val{:source},Val{:ref}},Pair{Val{:spin},S}},
-    ::Val{:hdf5},
-) where {S<:Union{Val{:up},Val{:down}}} = "rs_overlap.h5"
-
-get_avail_filename(
-    ::Type{<:FHIaimsCSCSpinRealMetadata},
-    ::Tuple{Val{:Overlap},Pair{Val{:source},Val{:ref}},Pair{Val{:spin},S}},
-    ::Val{:plain},
-) where {S<:Union{Val{:up},Val{:down}}} = "rs_overlap.out"

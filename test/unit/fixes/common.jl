@@ -1,6 +1,7 @@
 # Shared by the tests of this directory.
 
 using AtomsBase
+using Configurations
 using DelimitedFiles
 using HDF5
 using Quoll

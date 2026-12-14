@@ -17,6 +17,9 @@
         # Check if root directories are not the same
         @argcheck allunique(directory)
 
+        # Check if the format reads the overlap that the operators ask for
+        validate_overlap_request(format, operators)
+
         return new(format, directory, operators, radii)
     end
 end
@@ -30,6 +33,28 @@ end
         directory = abspath(directory)
         return new(format, hermitian, directory)
     end
+end
+
+# A format that reads no overlap cannot be asked for one. These are the spin formats: the
+# overlap of a spin-polarised calculation has no spin, and Quoll reads it with the format
+# without spin. The input file is refused here, before any directory is read.
+function validate_overlap_request(format, operators)
+    asks_overlap = any(kind -> kind isa Overlap, operators)
+    reads_overlap = any(kind -> kind isa Overlap, get_avail_operatorkinds(format))
+
+    if asks_overlap && !reads_overlap
+        throw(
+            ArgumentError(
+                "`operators` asks for an overlap, and the input format reads none. The " *
+                "overlap of a spin-polarised calculation has no spin: Quoll reads it with " *
+                "the format without spin (\"DeepH\", \"FHI-aims\") and cannot use it " *
+                "together with the Hamiltonians of a spin format. Remove the overlap from " *
+                "`operators`; without `operators` a spin format reads its Hamiltonians",
+            ),
+        )
+    end
+
+    return true
 end
 
 function Configurations.from_dict(

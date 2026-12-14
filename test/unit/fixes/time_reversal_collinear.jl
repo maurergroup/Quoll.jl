@@ -12,9 +12,9 @@
     @test_broken Quoll.Parser.allows_time_reversal([up])
 
     # The symmetry itself, on a Hamiltonian with five matrix cells. A collinear channel
-    # loads, but Quoll cannot convert it to the canonical format: `convert_spins_source`
-    # has methods for DeepH only (src/conversions/deeph.jl). So the same numbers are read
-    # without a spin tag; the identity needs only a real matrix.
+    # loads, but Quoll cannot convert it to the canonical format, and says so:
+    # `convert_spins_source` has methods for DeepH only (src/conversions/deeph.jl). So the
+    # same numbers are read without a spin tag; the identity needs only a real matrix.
     mktempdir() do dir
         cells = [SA[0, 0, 0], SA[1, 0, 0], SA[-1, 0, 0], SA[0, 1, 1], SA[0, -1, -1]]
         write_fhiaims_dir(
@@ -26,7 +26,8 @@
         )
         @test Quoll.unwrap_data(Quoll.op_data(H_up)) ==
             Quoll.unwrap_data(Quoll.op_data(H_nospin))
-        @test outcome(() -> canonical(H_up)) == MethodError
+        @test outcome(() -> canonical(H_up)) == ArgumentError
+        @test_throws "collinear" canonical(H_up)
 
         H = canonical(H_nospin)
         dense(k) = Quoll.unwrap_data(
