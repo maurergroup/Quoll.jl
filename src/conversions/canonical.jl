@@ -411,10 +411,15 @@ function convert_data!(
         for iR in axes(out_sparsity.ij2images[(iat, iat)], 1)
             imR = onsite_ilocal2imlocal[iat][iR]
 
+            # The stored elements are (ib, jb) with ib ≤ jb in the order of the input:
+            # walk the triangle in that order and map each element to its output position
             for jb in 1:nbasis
-                @inbounds for ib in 1:nbasis
-                    jb > ib || continue
-                    out_keydata_iat[jb, ib, imR] = conj(out_keydata_iat[ib, jb, iR])
+                jb2 = isidentity ? jb : orders_atomarray[iat][jb]
+
+                @inbounds for ib in 1:(jb - 1)
+                    ib2 = isidentity ? ib : orders_atomarray[iat][ib]
+
+                    out_keydata_iat[jb2, ib2, imR] = conj(out_keydata_iat[ib2, jb2, iR])
                 end
             end
         end
