@@ -3,6 +3,10 @@
 # The FHI-aims reader multiplies by the Hartree constant when the kind is `:Hamiltonian`
 # (`load_data` in src/operators/fhiaims.jl). Another kind with the dimension of an energy,
 # added the way Quoll adds kinds (a file name per kind), is returned in Hartree.
+#
+# This is left as it is for now: FHI-aims writes overlap matrices and Hamiltonians only,
+# so no other kind is read from its files today. The `@test_broken` below marks the place
+# for the day a kind is added.
 
 const Fock = Quoll.OperatorKind{:Fock}
 const FockRef = Tuple{Val{:Fock},Pair{Val{:source},Val{:ref}}}

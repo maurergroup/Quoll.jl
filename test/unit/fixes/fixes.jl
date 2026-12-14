@@ -1,11 +1,13 @@
 # Tests of bugs that were found while Quoll.jl was ported to Python, one file per bug.
 #
-# A file states the correct behaviour. While its bug is not fixed, the correct behaviour is
-# stated with `@test_broken`, and plain `@test`s pin what Quoll does instead. So:
-#   Broken           the bug is present;
-#   Unexpected Pass  Quoll no longer has the bug (reported as an error): turn the
-#                    `@test_broken` into a `@test` and remove the pins;
-#   Fail or Error    Quoll does not behave as the file describes.
+# A file states the correct behaviour with plain `@test`s, and its header says what Quoll
+# once did instead.
+#
+# One file, units_by_kind.jl, describes a limitation that is left as it is for now. There
+# the correct behaviour is stated with `@test_broken`, and a plain `@test` pins what Quoll
+# does. If it is reported as an Unexpected Pass (an error), Quoll no longer has the
+# limitation: turn the `@test_broken` into a `@test` and remove the pin.
+#
 # The inputs are synthetic directories (test/Synthetic.jl); no test data is needed.
 
 using Test
