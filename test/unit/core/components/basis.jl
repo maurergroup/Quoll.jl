@@ -236,6 +236,22 @@ end
         b => [1:1, 2:4]
     ])
     @test Quoll.get_subblock_ranges(basisset) == ranges_ref
+
+    # A subblock holds each m once: neighbours with equal (z, n, l, extras) are separate
+    # subblocks where an m comes a second time
+    s = Quoll.BasisMetadata(a, 2, 0, 0, nothing)
+    p = [Quoll.BasisMetadata(a, 2, 1, m, nothing) for m in (1, -1, 0)]
+
+    # Two shells of equal (n, l), before an arbitrary degeneracy is lifted
+    @test Quoll.get_subblock_ranges([s, s, p...]) == [1:1, 2:2, 3:5]
+
+    # A spin-orbit basis lists the functions of a species twice (up, then down)
+    @test Quoll.get_subblock_ranges([s, s]) == [1:1, 2:2]
+    @test Quoll.get_subblock_ranges([p..., p...]) == [1:3, 4:6]
+    @test Quoll.get_subblock_ranges([s, p..., s, p...]) == [1:1, 2:4, 5:5, 6:8]
+
+    # No basis functions, no subblocks
+    @test isempty(Quoll.get_subblock_ranges(typeof(s)[]))
 end
 
 @testset "get_indices_in_subblock" begin
@@ -485,13 +501,11 @@ const basisset_diff_m = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
     )
 end
 
-# The two H1 s functions share (n, l, extras), so they merge into a single subblock, leaving
-# H1 with 2 subblocks instead of `basisset`'s 3.
-const basisset_merged_s = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
+# H1 has one s shell fewer than in `basisset`: 2 subblocks instead of `basisset`'s 3.
+const basisset_fewer_shells = let a = ChemicalSpecies(:H1), b = ChemicalSpecies(:H2)
     Quoll.BasisSetMetadata(
         dictionary([
             a => [
-                Quoll.BasisMetadata(a, 2, 0, 0, nothing)
                 Quoll.BasisMetadata(a, 2, 0, 0, nothing)
                 Quoll.BasisMetadata(a, 2, 1, -1, nothing)
                 Quoll.BasisMetadata(a, 2, 1, 0, nothing)
@@ -628,7 +642,7 @@ end
 
     @testset "Structural mismatches throw" begin
         # Differing number of subblocks
-        @test_throws ArgumentError Quoll.cast_basisset(basisset, basisset_merged_s)
+        @test_throws ArgumentError Quoll.cast_basisset(basisset, basisset_fewer_shells)
         # Differing angular momentum for a subblock
         @test_throws ArgumentError Quoll.cast_basisset(basisset, basisset_diff_l)
         # Differing set of m within a subblock
