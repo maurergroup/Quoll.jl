@@ -566,9 +566,10 @@ function zero_out_data!(
     species2nbasis = get_species2nbasis(in_basisset)
 
     # For off-site blocks, zeroing out is complete. However, for on-site blocks, we only
-    # zeroed out the elements in the upper triangle (more info can be found in
-    # `convert_data!` with analogous types). Hence, here we simply copy the upper triangle
-    # to the lower one to make then in sync, resulting in the lower part being zeroed out.
+    # zeroed out the elements (ib, jb) with ib ≤ jb in the order of the input sparsity
+    # (more info can be found in `convert_data!` with analogous types). Hence, here we
+    # copy each of those elements to its mirror to make them in sync, resulting in the
+    # other triangle being zeroed out.
     for iat in 1:natoms
         z = atom2species[iat]
         nbasis = species2nbasis[z]
@@ -577,10 +578,15 @@ function zero_out_data!(
         for iR in axes(out_sparsity.ij2images[(iat, iat)], 1)
             imR = onsite_ilocal2imlocal[iat][iR]
 
+            # Walk the triangle in the order of the input sparsity and map each element to
+            # its position in the operator
             for jb in 1:nbasis
-                @inbounds for ib in 1:nbasis
-                    jb > ib || continue
-                    out_keydata_iat[jb, ib, imR] = conj(out_keydata_iat[ib, jb, iR])
+                jb2 = isidentity ? jb : orders_atomarray[iat][jb]
+
+                @inbounds for ib in 1:(jb - 1)
+                    ib2 = isidentity ? ib : orders_atomarray[iat][ib]
+
+                    out_keydata_iat[jb2, ib2, imR] = conj(out_keydata_iat[ib2, jb2, iR])
                 end
             end
         end

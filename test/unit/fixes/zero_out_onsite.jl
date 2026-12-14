@@ -2,11 +2,15 @@
 # functions.
 #
 # `zero_out_data!` zeroes the elements (ib, jb), ib ≤ jb, that the CSC pattern lacks, at
-# their output positions, and then copies the upper triangle of each on-site block onto
-# the lower one by output index (the last loop of `zero_out_data!` for a CSC sparsity in
-# src/conversions/canonical.jl). When the operator's convention orders the functions
-# differently from the pattern's, a zeroed element can lie in the lower triangle of the
-# output, where the copy restores it from its mirror.
+# their output positions, and then completes each on-site block: the element (ib, jb) of
+# the cell R gives the element (jb, ib) of the cell -R (the last loop of `zero_out_data!`
+# for a CSC sparsity in src/conversions/canonical.jl).
+#
+# When the operator's convention orders the functions differently from the pattern's, a
+# zeroed element can lie in the lower triangle of the output block. The completion
+# therefore walks the triangle in the order of the pattern. It once copied the upper
+# triangle of the output onto the lower one, which restored such an element from its
+# mirror.
 #
 # Here the pattern lacks one element inside the p shell of atom 1: (p₋₁, p₊₁), functions
 # 2 and 4 of the atom. In the DeepH convention p₊₁ comes before p₋₁.
@@ -46,10 +50,12 @@
             @test block(wiki, 1, 1)[2, 4] == 0
             @test block(wiki, 1, 1)[4, 2] == 0
 
-            @test_broken same()
-            # In the DeepH convention the element is still there.
+            # DeepH convention: the same matrix, so the element and its mirror are zero
+            # there as well.
+            @test same()
             position = invperm(orders[1])
-            @test block(reordered, 1, 1)[position[2], position[4]] != 0
+            @test block(reordered, 1, 1)[position[2], position[4]] == 0
+            @test block(reordered, 1, 1)[position[4], position[2]] == 0
         end
     end
 end
