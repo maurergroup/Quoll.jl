@@ -124,15 +124,21 @@ end
 
 allows_time_reversal(operatorkinds, ::QuollParams) = allows_time_reversal(operatorkinds)
 
+# Time reversal, H(-k) = conj(H(k)), holds for a real matrix in real space: an operator
+# without spin, and a channel of a collinear calculation as well. Spin-orbit coupling alone
+# breaks it.
 function allows_time_reversal(operatorkinds)
-    allows = true
-    allows &= allows_symmetry(operatorkinds)
-    return allows
+    return all(operatorkinds) do kind
+        return !(haskey(kind.tags, :spin) && isequal(kind.spin, :soc))
+    end
 end
 
 allows_crystal_symmetry(operatorkinds, params::QuollParams) =
     allows_crystal_symmetry(operatorkinds, params.basis_projection)
 
+# Crystal symmetry is refused for every spin tag (`allows_symmetry`): the cell that Spglib
+# gets knows nothing of the magnetic moments, so its rotations need not be symmetries of a
+# spin-polarised operator. A projection refuses it as well.
 function allows_crystal_symmetry(operatorkinds, basis_projection)
     allows = true
     allows &= isnothing(basis_projection)

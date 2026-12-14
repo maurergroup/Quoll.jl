@@ -1,15 +1,31 @@
-# Time reversal is refused for collinear spin.
+# Time reversal for collinear spin.
 #
-# `allows_symmetry` is false for every kind with a spin tag
-# (src/core/components/operatorkind.jl). A collinear channel is a real matrix in real
-# space, so H(-k) = conj(H(k)) holds for it as it does without spin; only spin-orbit
-# coupling breaks this.
+# A channel of a collinear calculation is a real matrix in real space, so
+# H(-k) = conj(H(k)) holds for it as it does without spin; spin-orbit coupling alone breaks
+# this. So time reversal is allowed for the spin tags `:up` and `:down` and refused for
+# `:soc` (`allows_time_reversal` in src/parser/methods.jl).
+#
+# Crystal symmetry stays off for every spin tag: the cell that Spglib gets knows nothing
+# of the magnetic moments (`allows_symmetry` in src/core/components/operatorkind.jl).
+#
+# Time reversal was once refused for every kind with a spin tag.
 
 @testset "time reversal for collinear spin" begin
+    nospin = Quoll.Hamiltonian(; source=:ref)
     up = Quoll.Hamiltonian(; source=:ref, spin=:up)
-    @test Quoll.Parser.allows_time_reversal([Quoll.Hamiltonian(; source=:ref)])
-    @test !Quoll.Parser.allows_time_reversal([up])
-    @test_broken Quoll.Parser.allows_time_reversal([up])
+    down = Quoll.Hamiltonian(; source=:ref, spin=:down)
+    soc = Quoll.Hamiltonian(; source=:ref, spin=:soc)
+
+    @test Quoll.Parser.allows_time_reversal([nospin])
+    @test Quoll.Parser.allows_time_reversal([up])
+    @test Quoll.Parser.allows_time_reversal([up, down])
+    @test !Quoll.Parser.allows_time_reversal([soc])
+    @test !Quoll.Parser.allows_time_reversal([up, soc])
+
+    # Crystal symmetry: off for every spin tag (here without a projection).
+    @test Quoll.Parser.allows_crystal_symmetry([nospin], nothing)
+    @test !Quoll.Parser.allows_crystal_symmetry([up], nothing)
+    @test !Quoll.Parser.allows_crystal_symmetry([soc], nothing)
 
     # The symmetry itself, on a Hamiltonian with five matrix cells. A collinear channel
     # loads, but Quoll cannot convert it to the canonical format, and says so:
