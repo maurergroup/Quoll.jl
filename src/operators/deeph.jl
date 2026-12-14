@@ -143,9 +143,12 @@ function load_data(
     keys_list = NTuple{5,Int}[]
     values_list = V[]
 
-    for (key_str, value) in pairs(io)
+    # Take the names once and open each dataset by its name. Iterating `pairs(io)` opens
+    # the n-th object by its index, for which HDF5 walks the links of the file: the time
+    # then grows with the square of the number of blocks.
+    for key_str in keys(io)
         key = JSON.parse(key_str, NTuple{5,Int})
-        block = read(value, T)
+        block = read(io[key_str], T)
         push!(keys_list, key)
         push!(values_list, permutedims(block, (2, 1)))
     end
