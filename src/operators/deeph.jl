@@ -386,7 +386,9 @@ function write_site_positions(
     dir::AbstractString,
     operator::AbstractOperator{<:OperatorKind,<:DeepHBlockRealMetadata},
 )
-    positions = ustrip.(hcat(position(op_atoms(operator), :)...))
+    # `reduce(hcat, ...)` is compiled once for any number of atoms. Splatting the positions
+    # into `hcat` compiles a method for as many arguments as there are atoms.
+    positions = ustrip.(reduce(hcat, position(op_atoms(operator), :)))
     return writedlm(joinpath(dir, "site_positions.dat"), positions)
 end
 
