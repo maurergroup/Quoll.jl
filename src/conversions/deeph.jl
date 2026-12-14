@@ -229,8 +229,8 @@ function convert_data!(
 
             for iR in axes(out_images_ij, 1)
                 imR = ilocal2imlocal_ij[iR]
-                for jb in axes(out_keydata_ij)
-                    @inbounds for ib in axes(out_keydata_ij)
+                for jb in axes(out_keydata_ij, 2)
+                    @inbounds for ib in axes(out_keydata_ij, 1)
                         out_keydata_ji[jb, ib, imR] = conj(out_keydata_ij[ib, jb, iR])
                     end
                 end

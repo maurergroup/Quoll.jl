@@ -16,11 +16,14 @@ A value for the element (ib, jb); `salt` separates matrices.
 """
 value(ib, jb, salt) = cos(1.7 * ib + salt) * sin(0.3 * jb + 0.11) + 0.01 * (ib + 2 * jb)
 
+# A number that tells the cells apart; it changes sign with R and is zero at R = 0.
+cell_shift(R) = 0.05 * (R[1] + 2 * R[2] + 3 * R[3])
+
 # The element (ib, jb) with ib ≤ jb of the cell R. A diagonal element is the same at R and
 # -R, as it is for a Hermitian operator.
-function cell_value(ib, jb, R)
-    s = 0.05 * (R[1] + 2 * R[2] + 3 * R[3])
-    return value(ib, jb, 0.0) + (ib == jb ? abs(s) : s * cos(ib - 2.0 * jb))
+function cell_value(ib, jb, R, salt=0.0)
+    s = cell_shift(R)
+    return value(ib, jb, salt) + (ib == jb ? abs(s) : s * cos(ib - 2.0 * jb))
 end
 
 const GEOMETRY = """
@@ -124,20 +127,24 @@ function symmetric_block(upper)
 end
 
 """
-    write_deeph_dir(dir, ls; symmetric, spinful, overlap) -> Dict((i, j) => Matrix)
+    write_deeph_dir(dir, ls; symmetric, spinful, overlap, cells) -> Dict((i, j) => Matrix)
 
-Write a DeepH directory of the same two-atom system with the blocks (i, j) at R = 0 of all
-four atom pairs in `hamiltonians.h5` (full storage).
+Write a DeepH directory of the same two-atom system with the blocks (i, j) of all four atom
+pairs in `hamiltonians.h5` (full storage).
 
   - `ls[a]` lists the l of the shells of atom `a`.
-  - `symmetric`: the blocks form a symmetric matrix (a Hermitian operator); otherwise the
-    four blocks are unrelated.
+  - `symmetric`: the blocks form a Hermitian operator (the block (j, i) of the cell -R is
+    the transpose of the block (i, j) of R); otherwise the blocks are unrelated.
   - `spinful`: a spin-orbit directory, with complex blocks of twice the size.
   - `overlap`: also write `overlaps.h5`, with real spinless blocks as DeepH stores them.
+  - `cells`: the cells R of the blocks. The default is R = 0 alone. A Hermitian operator
+    needs -R for every R.
 
-Returns the Hamiltonian blocks.
+Returns the Hamiltonian blocks of the cell R = 0.
 """
-function write_deeph_dir(dir, ls; symmetric=false, spinful=false, overlap=false)
+function write_deeph_dir(
+    dir, ls; symmetric=false, spinful=false, overlap=false, cells=[SA[0, 0, 0]]
+)
     write(joinpath(dir, "element.dat"), "6\n14\n")
     write(joinpath(dir, "site_positions.dat"), "0.0 0.7\n0.0 0.9\n0.0 1.1\n")
     write(joinpath(dir, "lat.dat"), "30.0 0.0 0.0\n0.0 30.0 0.0\n0.0 0.0 30.0\n")
@@ -147,24 +154,28 @@ function write_deeph_dir(dir, ls; symmetric=false, spinful=false, overlap=false)
     spinless = [sum(2l + 1 for l in ls_a) for ls_a in ls]
     function blocks_of(nbasis, salt, T)
         offset = [0, nbasis[1]]
-        element(i, j, ib, jb) =
+        function element(R, i, j, ib, jb)
             if symmetric
-                a, b = minmax(offset[i] + ib, offset[j] + jb)
-                T(value(a, b, salt))
+                # a and b are indices in the matrix of both atoms. The element (b, a) of
+                # the cell -R is the element (a, b) of R.
+                a, b = offset[i] + ib, offset[j] + jb
+                return T(a ≤ b ? cell_value(a, b, R, salt) : cell_value(b, a, -R, salt))
             else
-                T(value(ib, jb, salt + i + 10.0 * j))
+                return T(value(ib, jb, salt + i + 10.0 * j + cell_shift(R)))
             end
+        end
         return Dict(
-            (i, j) => [element(i, j, ib, jb) for ib in 1:nbasis[i], jb in 1:nbasis[j]]
-            for i in 1:2, j in 1:2
+            (R, i, j) =>
+                [element(R, i, j, ib, jb) for ib in 1:nbasis[i], jb in 1:nbasis[j]] for
+            R in cells, i in 1:2, j in 1:2
         )
     end
     function write_blocks(name, blocks)
         h5open(joinpath(dir, name), "w") do file
-            for ((i, j), block) in blocks
+            for ((R, i, j), block) in blocks
                 # Quoll's layout: the dataset is the block in row-major order
                 # (`write_data` in src/operators/deeph.jl).
-                write(file, string([0, 0, 0, i, j]), permutedims(block, (2, 1)))
+                write(file, string([R..., i, j]), permutedims(block, (2, 1)))
             end
         end
     end
@@ -176,7 +187,7 @@ function write_deeph_dir(dir, ls; symmetric=false, spinful=false, overlap=false)
     end
     write_blocks("hamiltonians.h5", hamiltonian)
     overlap && write_blocks("overlaps.h5", blocks_of(spinless, 3.0, Float64))
-    return hamiltonian
+    return Dict((i, j) => hamiltonian[(SA[0, 0, 0], i, j)] for i in 1:2, j in 1:2)
 end
 
 end # module
