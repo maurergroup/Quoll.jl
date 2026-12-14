@@ -53,7 +53,8 @@ Build an irreducible k-point grid for the given atomic system using Spglib.
 
 Returns a [`KGrid`](@ref) with irreducible k-points and integration weights. The grid
 is reduced using the requested symmetries and validated by checking that all reducible
-k-points can be regenerated. Falls back to no symmetries if validation fails.
+k-points can be regenerated (see [`check_kpoint_reduction`](@ref)). Falls back to no
+symmetries, with a warning, if validation fails.
 
 The function works only for periodic, or fully non-periodic systems (in which case a gamma
 point is returned).
@@ -118,8 +119,11 @@ function construct_kgrid(
     )
 
     if !symmetries_valid
-        @warn "Reducible k-points could not be generated from the irreducible kpoints. " *
-            "This points to a bug in spglib. Defaulting to no symmetries."
+        @warn "The symmetry reduction of the k-point mesh $(mesh) failed its check: some " *
+            "k-points are not images of their irreducible k-point. Spglib gives such a " *
+            "reduction for a mesh that does not have the symmetry of the lattice, e.g. " *
+            "different numbers of points along axes that a rotation exchanges. " *
+            "Defaulting to no symmetries."
         return construct_kgrid(
             atoms; density=density, mesh=mesh, shift=shift,
             time_reversal=false, crystal_symmetry=false, symprec=symprec,
@@ -143,19 +147,38 @@ function normalize_kpoint_coordinate(x::Real)
 end
 normalize_kpoint_coordinate(k::AbstractVector) = normalize_kpoint_coordinate.(k)
 
+"""
+    check_kpoint_reduction(
+        rotations, time_reversal, is_shift, mesh, grid_address, k_all_reducible, kirreds
+    ) -> Bool
+
+Check a symmetry reduction of a k-point mesh: return `true` if every k-point of the mesh is
+an image of the irreducible k-point it was mapped to, up to a reciprocal lattice vector.
+
+`rotations` are the rotations of the crystal as Spglib returns them, i.e. matrices `W` that
+act on fractional coordinates of the real lattice. A k-point in fractional reciprocal
+coordinates transforms with the transpose `W'`, and time reversal adds `-W'` for every
+rotation; this is the set of operations that Spglib reduces the mesh with.
+
+The check is needed because Spglib returns a wrong reduction for a mesh that does not have
+the symmetry of the lattice (e.g. different numbers of points along axes that a rotation
+exchanges). [`construct_kgrid`](@ref) then falls back to the full mesh.
+"""
 function check_kpoint_reduction(
     rotations, time_reversal, is_shift, mesh, grid_address, k_all_reducible, kirreds
 )
-    all_rotations = time_reversal ? rotations ∪ [SMatrix{3,3}(-I(3))] : rotations
+    # Spglib reduces the grid with the transposes of the rotations it is given, and with
+    # minus each of them under time reversal (`get_point_group_reciprocal` in its kpoint.c)
+    reciprocal = [SMatrix{3,3,Int}(transpose(W)) for W in rotations]
+    all_rotations = time_reversal ? vcat(reciprocal, [-S for S in reciprocal]) : reciprocal
     shift = is_shift .// 2
 
     for (iks_reducible, k) in zip(k_all_reducible, kirreds), ikred in iks_reducible
         kred = (shift .+ grid_address[ikred]) .// mesh
-        found_mapping = any(all_rotations) do W
-            # If the difference between kred and W' * k == W^{-1} * k
-            # is only integer in fractional reciprocal-space coordinates, then
-            # kred and S' * k are equivalent k-points
-            all(isinteger, kred - (W * k))
+        found_mapping = any(all_rotations) do S
+            # If kred and S * k differ by integers only in fractional reciprocal-space
+            # coordinates, then they are equivalent k-points
+            return all(isinteger, kred - (S * k))
         end
         if !found_mapping
             return false

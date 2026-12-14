@@ -19,3 +19,7 @@ end
 @safetestset "Graphene DeepHBlock,FHIaimsCSC -> CanonicalBlock -zero_out-> CanonicalBlock" begin
     include("deeph_canon_zeroout_graphene.jl")
 end
+
+@safetestset "Silicon carbide k-grid with time reversal and crystal symmetry" begin
+    include("kgrid_symmetry_siliconcarbide.jl")
+end
