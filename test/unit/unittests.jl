@@ -74,6 +74,10 @@ end
         include("core/convert_data.jl")
     end
 
+    @safetestset "zero_out_data.jl" begin
+        include("core/zero_out_data.jl")
+    end
+
     @safetestset "fourier.jl" begin
         include("core/fourier.jl")
     end
@@ -114,8 +118,4 @@ end
 
 @safetestset "Parser.jl" begin
     include("Parser.jl")
-end
-
-@safetestset "fixes" begin
-    include("fixes/fixes.jl")
 end

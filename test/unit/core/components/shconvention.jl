@@ -87,6 +87,23 @@ end
     @test shconv.phases[l + 1][5] == 1
 end
 
+@testset "get_order, get_shift, get_phase" begin
+    orders = [[1], [3,  1,  2]]
+    shphases = [[1], [1, -1,  1]]
+    shconv = Quoll.SHConvention(orders, shphases)
+
+    l = 1
+    @test Quoll.get_order(l, 1, shconv) == 3
+    @test Quoll.get_shift(l, 1, shconv) == 3 - (l + 1) + 1
+    @test Quoll.get_phase(l, 2, shconv) == -1
+
+    # The convention is defined up to l = 1
+    l = 2
+    @test_throws ArgumentError Quoll.get_order(l, 1, shconv)
+    @test_throws ArgumentError Quoll.get_shift(l, 1, shconv)
+    @test_throws ArgumentError Quoll.get_phase(l, 1, shconv)
+end
+
 @testset "Reorder" begin
     basis = [
         Quoll.BasisMetadata(ChemicalSpecies(:H), 2, 0, 0, nothing),
@@ -277,5 +294,20 @@ end
             @test signed_perm_matrices[key] == ref[key]
         end
     end
-    
+
+    @testset "l above lmax" begin
+        # d functions, while the convention is defined up to l = 1
+        basis_d = dictionary([
+            z1 => [Quoll.BasisMetadata(z1, 3, 2, m, nothing) for m in -2:2]
+        ])
+        basisset_d = Quoll.BasisSetMetadata(basis_d, [z1])
+
+        @test_throws ArgumentError Quoll.precompute_shifts(basisset_d, shconv)
+        @test_throws ArgumentError Quoll.precompute_orders(basisset_d, shconv)
+        @test_throws ArgumentError Quoll.precompute_shphases(basisset_d, shconv, Val(1))
+        @test_throws ArgumentError Quoll.precompute_signed_perm_matrices(
+            basisset_d, shconv, Int
+        )
+    end
+
 end

@@ -9,12 +9,13 @@ using Unitful
 using Dictionaries
 
 export make_test_atoms, make_test_basisset, make_test_block_sparsity,
-    make_test_dense_recip_sparsity, make_test_spins,
+    make_test_csc_sparsity, make_test_dense_recip_sparsity, make_test_spins,
     make_canonical_block_real_metadata, make_deeph_block_real_metadata,
-    make_canonical_dense_recip_metadata,
+    make_fhiaims_csc_real_metadata, make_canonical_dense_recip_metadata,
     make_spin_real_metadata, make_spin_recip_metadata,
     make_canonical_block_real_operator, make_canonical_block_real_keyed_operator,
-    make_deeph_block_real_operator, make_canonical_dense_recip_operator,
+    make_deeph_block_real_operator, make_fhiaims_csc_real_operator,
+    make_canonical_dense_recip_operator,
     make_test_core_basis, make_hermitian_dense_recip_operator
 
 ### ATOMS ###
@@ -83,6 +84,24 @@ function make_test_block_sparsity(; hermitian=false)
     return Quoll.BlockRealSparsity(ij2images, images, hermitian)
 end
 
+# Hermitian CSC sparsity with a single image, as FHI-aims stores it: column by column, the
+# elements (ib, jb) with ib ≤ jb of the 8 basis functions of `make_test_basisset`.
+# `keep(ib, jb)` tells which of these elements are part of the sparsity
+function make_test_csc_sparsity(; keep=(ib, jb) -> true)
+    nbasis = 8
+    rowval = Int[]
+    colcellptr = zeros(Int, 2, 1, nbasis)
+
+    for jb in 1:nbasis
+        colcellptr[1, 1, jb] = length(rowval) + 1
+        append!(rowval, filter(ib -> keep(ib, jb), 1:jb))
+        colcellptr[2, 1, jb] = length(rowval)
+    end
+
+    images = [SA[0, 0, 0]]
+    return Quoll.CSCRealSparsity(rowval, colcellptr, images, true)
+end
+
 function make_test_dense_recip_sparsity(; hermitian=false)
     return Quoll.DenseRecipSparsity(hermitian)
 end
@@ -119,6 +138,17 @@ function make_deeph_block_real_metadata(; hermitian=false)
 
     # Reorder basis to DeepH SH convention
     basisset = Quoll.convert_basisset_shconv(basisset, shconv)
+
+    basic = Quoll.BasicMetadataContainer(kind, source, sparsity, basisset, shconv, atoms)
+    return Quoll.RealMetadata(basic)
+end
+
+function make_fhiaims_csc_real_metadata(; sparsity=make_test_csc_sparsity())
+    atoms = make_test_atoms()
+    basisset = make_test_basisset(atoms)
+    source = Quoll.FHIaimsSource()
+    shconv = Quoll.default_shconv(source)
+    kind = Quoll.Hamiltonian(; source=:ref)
 
     basic = Quoll.BasicMetadataContainer(kind, source, sparsity, basisset, shconv, atoms)
     return Quoll.RealMetadata(basic)
@@ -183,6 +213,14 @@ end
 function make_deeph_block_real_operator(; hermitian=false, value=0.0)
     metadata = make_deeph_block_real_metadata(; hermitian=hermitian)
     return Quoll.build_operator(Quoll.Operator, metadata; value=value)
+end
+
+# The data of the CSC format is a vector with one value per element of the sparsity
+function make_fhiaims_csc_real_operator(; value=0.0)
+    metadata = make_fhiaims_csc_real_metadata()
+    nvalues = length(Quoll.op_sparsity(metadata).rowval)
+    data = Quoll.wrap_data(typeof(metadata), fill(value, nvalues))
+    return Quoll.build_operator(Quoll.Operator, metadata, data)
 end
 
 function make_canonical_dense_recip_operator(;

@@ -68,6 +68,25 @@ end
 
             @test_throws ArgumentError params = from_dict(Quoll.Parser.InputParams, d)
         end
+
+        @testset "Spin format" begin
+            # The overlap has no spin, and the spin formats read no overlap
+            for format in ["DeepH-spin", "FHI-aims-spin"]
+                d = Dict("format" => format, "directory" => directories)
+                params = from_dict(Quoll.Parser.InputParams, d)
+
+                @test !isempty(params.operators)
+                @test all(kind -> kind isa Hamiltonian, params.operators)
+
+                d = Dict(
+                    "format" => format,
+                    "directory" => directories,
+                    "operators" => ["H", "S"],
+                )
+
+                @test_throws ArgumentError from_dict(Quoll.Parser.InputParams, d)
+            end
+        end
     end
 
     @testset "format" begin
