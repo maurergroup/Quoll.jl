@@ -1,11 +1,13 @@
-# The DeepH writer truncates orbital_types.dat for spin-orbit data.
+# orbital_types.dat of a spin-orbit DeepH output.
 #
-# The writer takes the l of each subblock and, for a spin-orbit kind, keeps the first half
-# of the list, "because basisset.basis contains both up and down spin basis functions"
-# (`write_orbital_types` in src/operators/deeph.jl). But `get_angular_momenta` already
-# returns one entry per distinct subblock (src/core/components/basis.jl), and the up and
-# down copies are equal, so the list is not doubled. Half of the shells are lost. The
-# Bi2Te3 regression test compares only hamiltonians.h5.
+# A spin-orbit basis holds the functions of a species twice, up and then down, and the
+# blocks in hamiltonians.h5 have twice the size. orbital_types.dat lists every shell once:
+# the shells of the first half of the functions (`write_orbital_types` in
+# src/operators/deeph.jl).
+#
+# The writer once took the list of shells, which is not doubled, and kept its first half.
+# Half of the shells were lost, the file no longer described the blocks, and Quoll could
+# not read its own output back.
 
 @testset "orbital_types.dat of a spin-orbit output" begin
     mktempdir() do dir
@@ -15,17 +17,17 @@
             H = load_operator(Quoll.Operator, M_DEEPH_SPIN, dir, kind)
             write_operators(M_DEEPH_SPIN, out, [H])
 
+            # The written file is the file of the input, token by token.
             written = readlines(joinpath(out, "orbital_types.dat"))
-            @test written == ["0", "0\t1"]
-            @test_broken split.(written) ==
-                split.(readlines(joinpath(dir, "orbital_types.dat")))
+            @test split.(written) == split.(readlines(joinpath(dir, "orbital_types.dat")))
 
-            # The blocks are written in full, so the directory no longer describes them.
-            reread = outcome(
-                () -> canonical(load_operator(Quoll.Operator, M_DEEPH_SPIN, out, kind))
+            # The directory describes its blocks: Quoll reads its own output back, and the
+            # blocks are those of the input.
+            reread() = canonical(load_operator(Quoll.Operator, M_DEEPH_SPIN, out, kind))
+            @test outcome(reread) == :ok
+            @test all(
+                block(reread(), i, j) == block(canonical(H), i, j) for i in 1:2, j in 1:2
             )
-            @test reread != :ok
-            @info "Reading Quoll's own spin-orbit output back gives" reread
         end
     end
 end

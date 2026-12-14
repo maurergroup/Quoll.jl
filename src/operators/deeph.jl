@@ -364,13 +364,16 @@ function write_orbital_types(
     basisset = op_basisset(operator)
     open(joinpath(dir, "orbital_types.dat"), "w") do io
         for atom in op_atoms(operator)
-            # In the case of SOC, only the first half of basis functions needs to be written
-            # because basisset.basis contains both up and down spin basis functions
-            ls = get_angular_momenta(basis_species(basisset, species(atom)))
-            fi = firstindex(ls)
+            # A spin-orbit basis holds the functions of a species twice, up and then down:
+            # its shells are those of the first half
+            basis_z = basis_species(basisset, species(atom))
             if haskey(kind, :spin) && isequal(kind.spin, :soc)
-                ls = ls[fi : fi + length(ls)÷2 - 1]
+                fi = firstindex(basis_z)
+                basis_z = basis_z[fi:(fi + length(basis_z) ÷ 2 - 1)]
             end
+
+            # One l per shell
+            ls = [basis_z[first(range)].l for range in get_subblock_ranges(basis_z)]
             writedlm(io, transpose(ls))
         end
     end

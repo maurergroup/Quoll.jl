@@ -3,6 +3,8 @@
 # The Hamiltonian is forward-transformed onto a dense k-point grid and inverse-transformed
 # back to real space, then converted to DeepH and written out. The written `hamiltonians.h5`
 # is compared against the original input, which must be recovered to floating-point precision.
+# The written `orbital_types.dat` must be the one of the input: a spin-orbit basis holds every
+# shell twice (up and down), and the file lists it once.
 #
 # This exercises the complex-output branch of `inv_fourier_transform_data!`: the SOC operator
 # has `ComplexF64` data, so the inverse transform must keep the complex contribution (a full,
@@ -12,6 +14,7 @@ using Quoll
 using StaticArrays
 using LazyArtifacts
 using HDF5
+using DelimitedFiles
 
 using Test
 using Main.TestUtils
@@ -86,5 +89,11 @@ setupteardown_tmp(tarballs = tarballs) do
 
         @test k == k_ref
         @test blocks ≈ blocks_ref
+    end
+
+    @testset "orbital_types.dat" begin
+        orbital_types_ref = readdlm(joinpath(dir, "orbital_types.dat"))
+        orbital_types = readdlm(joinpath(out_dir, "orbital_types.dat"))
+        @test orbital_types == orbital_types_ref
     end
 end
